@@ -175,7 +175,10 @@ pub fn missing_credentials(p: &Parsed) -> Vec<String> {
         if user.is_none() {
             missing.push(format!("user{side}"));
         }
-        if pass.is_none() && !p.values.contains_key(&format!("authuser{side}")) {
+        if pass.is_none()
+            && !p.values.contains_key(&format!("authuser{side}"))
+            && !p.values.contains_key(&format!("oauthaccesstoken{side}"))
+        {
             missing.push(format!("password{side}"));
         }
     }

@@ -97,8 +97,10 @@ fn cfg(port: u16) -> Config {
     Config {
         h1: "127.0.0.1".into(), p1: port, u1: "u".into(), pw1: "p".into(), tls1: false,
         h2: "127.0.0.1".into(), p2: port, u2: "u".into(), pw2: "p".into(), tls2: false,
+        tok1: None, tok2: None,
         dry: false, delete1: false,
-        folders_only: vec![], exclude: vec![], f1f2: vec![], regextrans2: vec![],
+        folders_only: vec![], include: vec![], exclude: vec![],
+        f1f2: vec![], regextrans2: vec![],
     }
 }
 
@@ -121,10 +123,31 @@ fn dry_plan_output() {
     c.delete1 = true;
     let mut out = String::new();
     let n = run(&c, &mut out).expect("dry runs");
-    assert_eq!(n, 0);
-    assert!(out.contains("Folder INBOX -> INBOX: 2 messages"), "{out}");
-    assert!(out.contains("--delete1"), "{out}");
+    assert_eq!(n, 2, "dry counts the plan: {out}");
+    assert!(out.contains("Copy #1 from INBOX (UID 11) to INBOX"), "{out}");
+    assert!(out.contains("Copy #2 from INBOX (UID 12) to INBOX"), "{out}");
     assert_eq!(_appended.load(Ordering::SeqCst), 0, "dry never appends");
+}
+
+#[test]
+fn regex_include_exclude() {
+    assert!(re_match(r"m{^INBOX$}", "INBOX"));
+    assert!(!re_match(r"m{^INBOX$}", "INBOX/Sub"));
+    assert!(re_match("Werbung", "Werbung/2024"));
+    assert!(!re_match("m{[invalid(}", "x")); // falls back to substring
+    assert!(re_match("mbox", "the mbox folder")); // bare regex, NOT m/x/ form
+}
+
+#[test]
+fn regex_include_filters_folders() {
+    let mut c = cfg(0);
+    c.include = vec!["m{^INBOX}".to_string()];
+    c.exclude = vec!["m{Gel[oeä]scht}".to_string()];
+    let kept = selected_folders(
+        vec!["INBOX".into(), "INBOX/Sub".into(), "Gesendet".into(), "Gelöscht".into()],
+        &c,
+    );
+    assert_eq!(kept, vec!["INBOX", "INBOX/Sub"]);
 }
 
 #[test]

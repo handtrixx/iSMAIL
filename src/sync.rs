@@ -7,9 +7,11 @@ use crate::options::Parsed;
 pub struct Config {
     pub h1: String, pub p1: u16, pub u1: String, pub pw1: String, pub tls1: bool,
     pub h2: String, pub p2: u16, pub u2: String, pub pw2: String, pub tls2: bool,
+    pub tok1: Option<String>, pub tok2: Option<String>,
     pub dry: bool,
     pub delete1: bool,
     pub folders_only: Vec<String>,
+    pub include: Vec<String>,
     pub exclude: Vec<String>,
     pub f1f2: Vec<String>,
     pub regextrans2: Vec<String>,
@@ -51,7 +53,10 @@ pub fn config_from(p: &Parsed) -> Config {
         tls2: !p.flags.get("nossl2").copied().unwrap_or(false),
         dry: p.flags.get("dry").copied().unwrap_or(false),
         delete1: p.flags.get("delete1").copied().unwrap_or(false),
+        tok1: v.get("oauthaccesstoken1").cloned(),
+        tok2: v.get("oauthaccesstoken2").cloned(),
         folders_only: p.lists.get("folder").cloned().unwrap_or_default(),
+        include: p.lists.get("include").cloned().unwrap_or_default(),
         exclude: p.lists.get("exclude").cloned().unwrap_or_default(),
         f1f2: p.lists.get("f1f2").cloned().unwrap_or_default(),
         regextrans2: p.lists.get("regextrans2").cloned().unwrap_or_default(),
@@ -86,15 +91,44 @@ pub fn map_folder(f1: &str, cfg: &Config) -> String {
     f2
 }
 
+/// imapsync --include/--exclude take Perl regexes (m/x/ or bare); match against
+/// the whole folder name. Falls back to substring when the regex fails to compile.
+pub fn re_match(pat: &str, folder: &str) -> bool {
+    let bare = {
+        let p = pat.trim();
+        let m_form = p
+            .strip_prefix('m')
+            .filter(|r| matches!(r.chars().next(), Some(c) if !c.is_alphanumeric()));
+        if let Some(rest) = m_form.or_else(|| p.strip_prefix('/')) {
+            let d = rest.chars().next().unwrap_or('/');
+            let body = &rest[d.len_utf8()..];
+            if d == '{' {
+                body.strip_suffix('}').unwrap_or(body)
+            } else {
+                body.split(d).next().unwrap_or("")
+            }
+        } else {
+            p
+        }
+    };
+    match regex::Regex::new(bare) {
+        Ok(re) => re.is_match(folder),
+        Err(_) => folder.contains(bare),
+    }
+}
+
 pub fn selected_folders(mut list: Vec<String>, cfg: &Config) -> Vec<String> {
     if !cfg.folders_only.is_empty() {
         list.retain(|f| cfg.folders_only.iter().any(|x| x == f));
     }
-    list.retain(|f| !cfg.exclude.iter().any(|x| f.contains(x.as_str())));
+    if !cfg.include.is_empty() {
+        list.retain(|f| cfg.include.iter().any(|x| re_match(x, f)));
+    }
+    list.retain(|f| !cfg.exclude.iter().any(|x| re_match(x, f)));
     list
 }
 
-fn connect(host: &str, port: u16, user: &str, pw: &str, tls: bool) -> std::io::Result<Imap> {
+fn connect(host: &str, port: u16, user: &str, pw: &str, token: Option<&str>, tls: bool) -> std::io::Result<Imap> {
     let (mut c, _greeting) = Imap::connect(host, port, tls)?;
     c.capability()?;
     if tls && port != 993 {
@@ -104,14 +138,17 @@ fn connect(host: &str, port: u16, user: &str, pw: &str, tls: bool) -> std::io::R
             return Err(std::io::Error::other(format!("{host}: no STARTTLS capability and port is not 993")));
         }
     }
-    c.login(user, pw)?;
+    match token {
+        Some(tok) => c.authenticate_xoauth2(user, tok)?,
+        None => c.login(user, pw)?,
+    }
     Ok(c)
 }
 
 /// Plan (dry) or execute the sync. Returns number of messages copied.
 pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<usize> {
-    let mut src = connect(&cfg.h1, cfg.p1, &cfg.u1, &cfg.pw1, cfg.tls1)?;
-    let mut dst = connect(&cfg.h2, cfg.p2, &cfg.u2, &cfg.pw2, cfg.tls2)?;
+    let mut src = connect(&cfg.h1, cfg.p1, &cfg.u1, &cfg.pw1, cfg.tok1.as_deref(), cfg.tls1)?;
+    let mut dst = connect(&cfg.h2, cfg.p2, &cfg.u2, &cfg.pw2, cfg.tok2.as_deref(), cfg.tls2)?;
     let f1s = selected_folders(src.list_all()?, cfg);
     let known2: std::collections::HashSet<String> = dst.list_all()?.into_iter().collect();
     let mut copied = 0usize;
@@ -119,19 +156,15 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<usiz
         let f2 = map_folder(f1, cfg);
         src.select(f1)?;
         let uids = src.uid_search_all()?;
-        if cfg.dry {
-            let exists = known2.contains(&f2);
-            let _ = writeln!(out, "Folder {f1} -> {f2}: {} messages{}{}",
-                uids.len(),
-                if exists { "" } else { " (dest folder would be created)" },
-                if cfg.delete1 { " [--delete1: source deletion after copy]" } else { "" });
-            continue;
-        }
         if !known2.contains(&f2) {
-            dst.create(&f2)?;
+            let _ = writeln!(out, "Folder {f2} would be created");
         }
-        dst.select(&f2)?;
-        let dest_msgids = header_index(&mut dst)?;
+        // destination index (also in dry: the plan must match what a real run
+        // would do - this is what we diff against Perl imapsync --dry output)
+        if known2.contains(&f2) {
+            dst.select(&f2)?;
+        }
+        let dest_msgids = if known2.contains(&f2) { header_index(&mut dst)? } else { Default::default() };
         for uid in uids {
             let meta = src.uid_fetch_meta(uid)?;
             let mid = meta.header.as_deref()
@@ -140,10 +173,13 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<usiz
             if !mid.is_empty() && dest_msgids.contains(&mid) {
                 continue; // already synced, no duplicates
             }
-            let body = src.uid_fetch_body(uid)?;
-            dst.append(&f2, &body, &meta.flags, &meta.internaldate)?;
             copied += 1;
             let _ = writeln!(out, "Copy #{copied} from {f1} (UID {uid}) to {f2}");
+            if cfg.dry {
+                continue;
+            }
+            let body = src.uid_fetch_body(uid)?;
+            dst.append(&f2, &body, &meta.flags, &meta.internaldate)?;
             if cfg.delete1 {
                 src.uid_store(uid, "+FLAGS", &["\\Deleted".to_string()])?;
                 src.expunge()?;

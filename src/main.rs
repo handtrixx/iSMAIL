@@ -88,5 +88,33 @@ fn main() {
             EXIT_FAIL
         }
     };
+
+    // --log --logdir d --logfile f: append the transcript like imapsync's --log
+    if parsed.flags.get("log").copied().unwrap_or(false) {
+        if let Some(file) = parsed.values.get("logfile") {
+            let dir = parsed.values.get("logdir").cloned().unwrap_or_else(|| ".".into());
+            let path = std::path::Path::new(&dir).join(file);
+            let stamp = format!("\n--- ismail run {} ---\n{out}\n", chrono_stub());
+            if let Err(e) = append_log(&path, &stamp) {
+                eprintln!("iSMAIL: cannot write logfile {}: {e}", path.display());
+            }
+        }
+    }
     std::process::exit(code);
+}
+
+fn chrono_stub() -> String {
+    // no chrono dep yet: second-resolution epoch stamp, human date comes in phase 5
+    format!("{}", std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs()).unwrap_or(0))
+}
+
+fn append_log(path: &std::path::Path, s: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+    f.write_all(s.as_bytes())
 }
