@@ -161,10 +161,16 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<usiz
         }
         // destination index (also in dry: the plan must match what a real run
         // would do - this is what we diff against Perl imapsync --dry output)
-        if known2.contains(&f2) {
+        let dest_msgids = if known2.contains(&f2) {
             dst.select(&f2)?;
-        }
-        let dest_msgids = if known2.contains(&f2) { header_index(&mut dst)? } else { Default::default() };
+            header_index(&mut dst)?
+        } else {
+            if !cfg.dry {
+                dst.create(&f2)?;
+                dst.select(&f2)?;
+            }
+            Default::default()
+        };
         for uid in uids {
             let meta = src.uid_fetch_meta(uid)?;
             let mid = meta.header.as_deref()
