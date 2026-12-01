@@ -16,6 +16,7 @@
     <a class="cur" href="quickstart.html">quickstart</a>
     <a href="api.html">API</a>
     <a href="ui.html">UI &amp; scheduler</a>
+    <a href="compliance.html">compliance</a>
   </nav>
 
   <h2>The CLI is the contract</h2>
@@ -123,12 +124,15 @@ services:
   It is a <i>certification of an organization's processes</i>, issued by an accredited auditor
   after formal audits — a solo open-source project cannot honestly claim it, and anyone who
   prints the logo without a certificate is just doing marketing. iSMAIL doesn't.</p>
-  <p>What it does instead is security by architecture: TLS-only wire protocol
+  <p>What it does instead is real, checkable work: TLS-only wire protocol
   (<code>rustls</code>, validated certificate chains, embedded trust roots — no plaintext
-  fallback), loopback bind by default, optional bearer auth on every endpoint, transcripts that
-  redact credentials, a <code>scratch</code> image with no shell, no package manager and no
-  dependencies, running as an arbitrary non-root uid, and a single small auditable Rust binary.
-  Treat that list as the claim — it's all verifiable right here.</p>
+  fallback when <code>--sslN</code> is set), loopback bind by default, bearer auth on every
+  endpoint, transcripts that redact credentials, a <code>scratch</code> image with no shell, no
+  package manager and no dependencies, a non-root uid — plus actual process: dependency
+  vulnerability scanning against OSV.dev in every CI run with a dated accepted-risk register,
+  and a disclosure policy (<code>SECURITY.md</code>). The full
+  <a href="compliance.html">control-by-control compliance page</a> says what we implement and
+  what we honestly don't.</p>
 
   <footer>AGPL-3.0-or-later · no affiliation with Gilles Lamiral / imapsync ·
   <a href="https://github.com/handtrixx/iSMAIL">source</a></footer>

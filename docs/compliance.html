@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security &amp; compliance — iSMAIL</title>
+<meta name="description" content="iSMAIL and ISO/IEC 27001: what certification actually means, which Annex A controls a hobby project can implement, and the honest list of what is implemented and what is missing.">
+<link rel="stylesheet" href="docs.css">
+<link rel="icon" type="image/svg+xml" href="ismail-logo.svg">
+</head>
+<body>
+<main>
+  <h1><img class="mark" src="ismail-logo.svg" alt="">i<span class="m">SMAIL</span> <span style="font-size:1rem;color:var(--dim)">/ security &amp; compliance</span></h1>
+  <nav>
+    <a href="index.html">home</a>
+    <a href="quickstart.html">quickstart</a>
+    <a href="api.html">API</a>
+    <a href="ui.html">UI &amp; scheduler</a>
+    <a class="cur" href="compliance.html">compliance</a>
+  </nav>
+
+  <h2>ISO/IEC 27001 — what we are not</h2>
+  <p>ISO/IEC 27001 certifies an <b>organization's information-security management system</b>
+  (ISMS): documented policies, risk assessments, supplier management, internal audits,
+  management review — maintained over years and checked by an accredited auditor. It is not a
+  software property, and no product "has" it: an open-source project run by one person cannot
+  honestly claim certification, and printing the logo without a certificate is
+  self-disqualifying. <b>iSMAIL is not certified and does not claim to be.</b></p>
+
+  <h2>What we do instead</h2>
+  <p>The parts of Annex A (ISO/IEC 27001:2022) that a software project itself can actually
+  implement, we implement and verify in code and CI; the organizational parts we list as gaps.
+  Every line below is checkable in the public repo. This page is the artifact an assessor or a
+  cautious sysadmin would start from — that, not a badge, is the "preparation" we claim.</p>
+
+  <table>
+    <tr><th>Annex A control</th><th>state</th><th>evidence / what it means here</th></tr>
+    <tr><td>A.5.15 / A.8.2 access control</td><td class="ok">implemented</td><td>Bearer-token auth on every API endpoint (constant presence required once set); server binds to 127.0.0.1 unless explicitly published</td></tr>
+    <tr><td>A.5.17 / A.8.24 cryptography (protocols)</td><td class="ok">implemented</td><td>TLS 1.2/1.3 via <code>rustls</code> with certificate-chain <b>and</b> hostname validation always on (no opt-out flag — unlike the Perl original, whose default is <code>SSL_VERIFY_NONE</code>); embedded trust roots (<code>webpki-roots</code>); with <code>--sslN</code> set there is no plaintext fallback: implicit TLS on 993 or mandatory STARTTLS, hard error otherwise</td></tr>
+    <tr><td>A.8.24 cryptography (keys/credentials)</td><td class="wip">partial</td><td>Redaction of credentials in transcripts, run logs and <code>ISMAIL_DEBUG</code> trace; token file instead of process-args; <b>gap:</b> the schedule file stores sync passwords in cleartext (documented; OS-level protection is operator responsibility)</td></tr>
+    <tr><td>A.8.28 / A.8.29 secure coding &amp; SDLC</td><td class="ok">implemented</td><td>Memory-safe Rust; <code>clippy -D warnings</code>; 33 tests incl. mock-IMAP-server end-to-end and failure-injection; pinned toolchain image (no floating tags); CI image build + full API/UI smoke test on every push; OCI revision labels tie every image to its exact commit</td></tr>
+    <tr><td>A.8.8 vulnerability management</td><td class="wip">partial</td><td>Every CI run queries <b>OSV.dev</b> for all 70 locked crates (scripts/osv-check.py) and fails on unaccepted hits; accepted risks live in a dated register (<code>scripts/osv-allow.toml</code> — e.g. chrono's RUSTSEC-2026-0543 "unmaintained", review-by 2027-03-01, replacement tracked on the roadmap); <b>gap:</b> no SBOM or attestation yet</td></tr>
+    <tr><td>A.8.9 / A.8.31 secure configuration</td><td class="ok">implemented</td><td><code>scratch</code> base image: no shell, no package manager, no dependencies; runs as uid 65534; documented loopback-first deployment behind a TLS-terminating proxy</td></tr>
+    <tr><td>A.8.12 data leakage prevention</td><td class="ok">implemented</td><td>Passwords never appear in API transcripts, schedule-run logs or the debug trace (CI asserts it with an injected canary)</td></tr>
+    <tr><td>A.8.15 / A.8.16 logging &amp; monitoring</td><td class="wip">partial</td><td>Full per-run transcripts with statistics; scheduler fires are auditable as runs; <b>gap:</b> runs are in-memory only (restart loses them), no syslog/forwarding — deliberate for one-binary simplicity, stated in docs</td></tr>
+    <tr><td>A.8.13 information backup</td><td class="soon">operator's side</td><td>The schedule file is the durable state; backing it up (and protecting it) is the operator's job — documented in the security notes</td></tr>
+    <tr><td>A.8.7 / A.8.25 patch &amp; key mgmt (ops)</td><td class="soon">operator's side</td><td>Image updates, app-password rotation: documented practice, not automated</td></tr>
+    <tr><td>Organizational controls (policies, risk assessment, supplier register, internal audit, management review, HR, incident response as a <i>process</i>)</td><td class="soon">not done</td><td>A hobby project does not run an ISMS. A disclosure channel exists (SECURITY.md / GitHub private vulnerability reporting); everything else is honestly absent</td></tr>
+  </table>
+
+  <h2>So, prepared for ISO 27001?</h2>
+  <p>Prepared means the organization can face an audit. We can't — and we'd rather show you the
+  control list above, gaps and all, than sell you the word. What you <em>can</em> say precisely,
+  and what we say: <b>iSMAIL is not ISO/IEC 27001 certified; it implements the Annex A controls
+  that are in a project's own hands, in public, and documents the ones that aren't.</b></p>
+
+  <footer>AGPL-3.0-or-later · no affiliation with Gilles Lamiral / imapsync ·
+  <a href="https://github.com/handtrixx/iSMAIL">source</a></footer>
+</main>
+</body>
+</html>

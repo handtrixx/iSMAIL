@@ -16,6 +16,7 @@
     <a href="quickstart.html">quickstart</a>
     <a href="api.html">API</a>
     <a href="ui.html">UI &amp; scheduler</a>
+    <a href="compliance.html">compliance</a>
   </nav>
   <p class="tag">A from-scratch <strong>Rust</strong> rewrite of <a href="https://github.com/imapsync/imapsync">imapsync</a> —
   same command line, same log output, plus a web API, a UI and a scheduler, in one <b>3&nbsp;MB</b> static binary.</p>
@@ -60,6 +61,24 @@ ismail --host1 imap.gmail.com --user1 you@gmail.com --password1 'app-pass' \
     <li>Real (non-dry) parity: live test accounts, <b>12/12 messages transferred</b>, destination
     Message-ID sets identical, rerun transfers 0 (idempotent).</li>
     <li>Exit codes <b>0 / 1 / 64 / 101</b> verified against the production binary, not guessed.</li>
+  </ul>
+
+  <h2>Bugs the original still ships — fixed here</h2>
+  <ul>
+    <li><b>TLS validation is always on.</b> imapsync's default is <code>SSL_VERIFY_NONE</code>
+    (hardcoded in its source; its own log suggests a flag if you <i>want</i> cert checks).
+    iSMAIL's rustls validates chain and hostname on every connection — no opt-out, and no
+    plaintext fallback when <code>--sslN</code> is set.</li>
+    <li><b>Failed protocol commands are errors, not empty results.</b> Upstream
+    <a href="https://github.com/imapsync/imapsync/issues/561">issue #561</a> (open): a failed
+    SEARCH reads as "nothing to sync" and mail is silently skipped. iSMAIL makes
+    <code>NO</code>/<code>BAD</code> on SEARCH/LIST hard failures, and a refused
+    <code>STORE</code>/<code>EXPUNGE</code> aborts the <code>--delete1</code> path instead of
+    lying in the transcript — all pinned by failure-injection tests.</li>
+    <li><b>Regexes can't hang a sync</b> — Rust's linear-time engine, no catastrophic
+    backtracking.</li>
+    <li><b>Orchestration included</b> — where the original's manpage says "write your own shell
+    program", iSMAIL ships the API, run history and scheduler.</li>
   </ul>
 
   <h2>Status</h2>

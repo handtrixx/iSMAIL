@@ -1,0 +1,13 @@
+# Accepted-risk register for scripts/osv-check.py (control A.8.8, docs/compliance.html).
+# Every entry is a decision, not a silence: why we accept it and when it is reviewed.
+
+[[accept]]
+id = "RUSTSEC-2026-0543"
+package = "chrono"
+reason = """
+Advisory class "unmaintained", not an exploitable defect. iSMAIL uses chrono only
+for local wall-clock time in the scheduler and one log stamp; no parsing of
+untrusted dates in the sync path. Decision: accept until v0.5, where chrono is
+replaced with the maintained `time` crate (tracked on the roadmap).
+"""
+review-by = "2027-03-01"

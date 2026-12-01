@@ -62,6 +62,26 @@ services:
 Full details (volume ownership for uid 65534, reverse-proxy/TLS) in the
 [quickstart](https://handtrixx.github.io/iSMAIL/quickstart.html).
 
+## Bugs imapsync still ships — fixed here
+
+- **TLS validation is on. Always.** imapsync's default is `SSL_VERIFY_NONE` — it is hardcoded in
+  its source (`Readonly $SSL_VERIFY_POLICY => IO::Socket::SSL::SSL_VERIFY_NONE()`) and its own log
+  lines suggest `--sslargs1 SSL_verify_mode=1` if you *want* real certificate checks. In iSMAIL,
+  rustls validates chain **and** hostname on every connection; no flag turns it off, and with
+  `--sslN` there is no plaintext fallback — implicit TLS or mandatory STARTTLS, hard error
+  otherwise.
+- **A failed SEARCH is not an empty mailbox.** [imapsync #561](https://github.com/imapsync/imapsync/issues/561)
+  (open): a rate-limited or failed SEARCH is treated as "no messages", silently skipping mail
+  while the sync reports success. We inherited that behavior from the Perl semantics, caught it,
+  and fixed it in 0.4.1: `NO`/`BAD` on SEARCH or LIST is a hard error (exit 1), pinned by
+  mock-server failure-injection tests. Same discipline in the `--delete1` path: a refused
+  `STORE`/`EXPUNGE` aborts instead of letting a transcript lie about deletions.
+- **A regex cannot hang your sync.** User patterns in `--regextrans2`/`--exclude` run on Rust's
+  linear-time engine — no catastrophic backtracking, ever.
+- **"Write your own shell program" is not a feature.** imapsync's manpage tells multi-mailbox
+  users to hand-roll shell loops (quoted verbatim in its own documentation). iSMAIL ships the
+  orchestration instead: HTTP API, live run transcripts, an in-process scheduler, one container.
+
 ## Documentation
 
 Project site: **<https://handtrixx.github.io/iSMAIL/>** —
@@ -105,15 +125,23 @@ smoke test (auth, UI, transcript hygiene, schedule CRUD).
 against live systems (see the numbers above). Swapping a *production* imapsync deployment over
 is a deliberate choice: run iSMAIL beside it with `--dry` until the plans match, then cut over.
 
-## Security — no badges, on purpose
+## Security & compliance — no badges, real work
 
 ISO/IEC 27001 (the "security ISO" people ask about) certifies an *organization's processes*
-through an accredited audit — something a solo open-source project cannot honestly claim.
-We don't print the logo. What we do is security by architecture, and that's checkable right
-here: TLS-only (`rustls`, validated certificate chains, embedded roots, no plaintext fallback),
-loopback bind by default, bearer auth on every endpoint, transcripts that redact credentials,
-a `scratch` image with no shell and no package manager, non-root uid, one small static binary
-you can audit.
+through an accredited audit — something a solo open-source project cannot honestly claim. We
+don't print the logo, and we don't wave the word "prepared" around either. What we do instead
+lives in the open:
+
+- security by architecture: TLS-only (`rustls`, validated chain + hostname, embedded roots, no
+  plaintext fallback with `--sslN`), loopback bind by default, bearer auth on every endpoint,
+  credential-redacted transcripts, `scratch` image (no shell, no package manager), non-root uid,
+  one small static auditable binary
+- real controls with receipts: every CI run scans all 70 locked dependencies against OSV.dev
+  (fail-on-hit, dated accepted-risk register — control A.8.8), pinned toolchains, image↔commit
+  OCI labels, clippy `-D warnings`, 33 tests incl. failure-injection e2e
+- [SECURITY.md](SECURITY.md) for disclosure, and a
+  [control-by-control compliance page](https://handtrixx.github.io/iSMAIL/compliance.html)
+  that lists what we implement **and** what we honestly don't
 
 ## License
 
