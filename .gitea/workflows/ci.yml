@@ -28,8 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build image
-        run: docker build -t ismail-ci .
+      - name: Build image (provenance off - attestation manifests inflate .Size)
+        run: docker build --provenance=false -t ismail-ci .
       - name: Assert image size budget (regression guard, profile in Cargo.toml)
         run: |
           size=$(docker image inspect --format '{{.Size}}' ismail-ci)
