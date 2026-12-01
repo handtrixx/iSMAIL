@@ -6,9 +6,10 @@ mod api;
 mod imap;
 mod options;
 mod report;
+mod sched;
 mod sync;
 
-pub const VERSION: &str = "0.3.0";
+pub const VERSION: &str = "0.4.0";
 
 const EXIT_FAIL: i32 = 1; // sync failed (imapsync: permanent failure)
 const EXIT_USAGE: i32 = 64; // imapsync 2.326: unknown option -> 64 (verified live)
@@ -20,14 +21,16 @@ fn main() {
     // iSMAIL extensions (imapsync would exit 64 on these - they are consumed
     // here before the CLI contract parser ever sees them):
     //   --serve [--listen 127.0.0.1:8120] [--apitoken T | --apitokenfile F]
+    //          [--schedulefile schedules.json]
     if raw.iter().any(|a| a == "--serve") {
         let get = |flag: &str| raw.iter().position(|a| a == flag).and_then(|i| raw.get(i + 1)).cloned();
         let listen = get("--listen").unwrap_or_else(|| "127.0.0.1:8120".into());
+        let sched_file = get("--schedulefile").unwrap_or_else(|| "schedules.json".into());
         let token = get("--apitoken").or_else(|| {
             get("--apitokenfile").and_then(|f| std::fs::read_to_string(f).ok())
                 .map(|s| s.trim().to_string())
         });
-        match api::serve(&listen, token) {
+        match api::serve(&listen, token, &sched_file) {
             Ok(()) => std::process::exit(0),
             Err(e) => {
                 eprintln!("iSMAIL: serve failed: {e}");

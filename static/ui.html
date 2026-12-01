@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iSMAIL - operations</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--txt:#e6edf3;--dim:#8b949e;
+--acc:#58a6ff;--ok:#3fb950;--warn:#d29922;--err:#f85149;--mono:ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.5 system-ui,sans-serif}
+header{display:flex;align-items:center;gap:14px;padding:14px 22px;border-bottom:1px solid var(--line);background:var(--panel)}
+header h1{font-size:17px;margin:0;letter-spacing:.06em}
+header .ver{color:var(--dim);font-size:12px}
+header .tok{margin-left:auto;display:flex;gap:8px;align-items:center;font-size:13px;color:var(--dim)}
+main{max-width:1080px;margin:0 auto;padding:22px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:18px 20px;margin-bottom:20px}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.1em;color:var(--dim);margin:0 0 14px}
+label{display:block;font-size:12px;color:var(--dim);margin:10px 0 3px}
+input,textarea,select{width:100%;background:var(--bg);color:var(--txt);border:1px solid var(--line);
+border-radius:6px;padding:7px 9px;font-size:14px}
+textarea{font-family:var(--mono);min-height:70px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0 14px}
+.chk{display:flex;gap:8px;align-items:center;margin-top:14px;font-size:14px;color:var(--txt)}
+.chk input{width:auto}
+button{background:#21262d;color:var(--txt);border:1px solid var(--line);border-radius:6px;
+padding:7px 14px;font-size:14px;cursor:pointer}
+button:hover{border-color:var(--acc);color:var(--acc)}
+button.pri{background:#1f6feb;border-color:#1f6feb;color:#fff}
+button.danger:hover{border-color:var(--err);color:var(--err)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line)}
+th{color:var(--dim);font-size:12px;text-transform:uppercase;letter-spacing:.05em}
+.st-done0{color:var(--ok)}.st-doneX{color:var(--err)}.st-run{color:var(--warn)}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:12px;
+font-family:var(--mono);font-size:12.5px;overflow:auto;max-height:420px;white-space:pre-wrap}
+.msg{font-size:13px;color:var(--dim);margin-top:10px}
+.msg.bad{color:var(--err)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+@media(max-width:800px){.cols{grid-template-columns:1fr}}
+code{font-family:var(--mono);font-size:13px;color:var(--acc)}
+</style>
+</head>
+<body>
+<header>
+  <h1>iSMAIL</h1><span class="ver" id="ver">operations</span>
+  <span class="tok">API token <input id="tok" type="password" style="width:220px" placeholder="bearer token"></span>
+</header>
+<main>
+
+<section>
+  <h2>Ad-hoc sync</h2>
+  <div class="cols">
+    <div>
+      <div class="grid">
+        <div><label>host1</label><input id="h1"></div>
+        <div><label>port1</label><input id="p1" placeholder="993"></div>
+        <div><label>user1</label><input id="u1"></div>
+        <div><label>password1</label><input id="w1" type="password"></div>
+      </div>
+      <div class="chk"><input id="ssl1" type="checkbox" checked><span>ssl1</span>
+        <input id="gmail1" type="checkbox"><span>gmail1</span></div>
+    </div>
+    <div>
+      <div class="grid">
+        <div><label>host2</label><input id="h2"></div>
+        <div><label>port2</label><input id="p2" placeholder="993"></div>
+        <div><label>user2</label><input id="u2"></div>
+        <div><label>password2</label><input id="w2" type="password"></div>
+      </div>
+      <div class="chk"><input id="ssl2" type="checkbox" checked><span>ssl2</span>
+        <input id="gmail2" type="checkbox"><span>gmail2</span></div>
+    </div>
+  </div>
+  <div class="chk">
+    <input id="dry" type="checkbox" checked><span>dry</span>
+    <input id="syncinternaldates" type="checkbox" checked><span>syncinternaldates</span>
+    <input id="nofoldersizes" type="checkbox" checked><span>nofoldersizes</span>
+    <input id="delete1" type="checkbox"><span>delete1 (dangerous)</span>
+  </div>
+  <label>extra options (raw JSON, merged over the form - any CLI flag, e.g. <code>{"exclude":["m{Werbung}"],"foldersizes":false}</code>)</label>
+  <textarea id="extra" placeholder="{}"></textarea>
+  <p><button class="pri" onclick="startSync()">Start run</button>
+     <span class="msg" id="syncmsg"></span></p>
+</section>
+
+<section>
+  <h2>Schedules <span style="text-transform:none">(cron: min hour dom mon dow, local time - evaluated in-process, no host crons)</span></h2>
+  <table id="schedtab"><thead><tr>
+    <th>id</th><th>name</th><th>spec</th><th>enabled</th><th>last fire</th><th></th></tr></thead><tbody></tbody></table>
+  <div class="grid" style="margin-top:14px">
+    <div><label>name</label><input id="sname" placeholder="nightly"></div>
+    <div><label>cron spec</label><input id="sspec" placeholder="30 2 * * *"></div>
+  </div>
+  <label>sync options (same JSON body as the form above)</label>
+  <textarea id="sopts" placeholder='{"host1":"imap.gmail.com","gmail1":true,"user1":"...","password1":"...", ...}'></textarea>
+  <p><button onclick="addSchedule()">Add schedule</button>
+     <span class="msg" id="schedmsg"></span></p>
+</section>
+
+<section>
+  <h2>Runs <button style="float:right" onclick="refreshRuns()">refresh</button></h2>
+  <table id="runtab"><thead><tr>
+    <th>id</th><th>source</th><th>dry</th><th>state</th><th>exit</th><th>started</th><th></th></tr></thead><tbody></tbody></table>
+  <pre id="log" style="display:none"></pre>
+</section>
+
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const tokEl = $('tok');
+tokEl.value = sessionStorage.getItem('ismail_tok') || '';
+tokEl.oninput = () => sessionStorage.setItem('ismail_tok', tokEl.value);
+
+async function api(method, path, body) {
+  const r = await fetch(path, {method,
+    headers: {Authorization: 'Bearer ' + tokEl.value, 'Content-Type': 'application/json'},
+    body: body === undefined ? undefined : JSON.stringify(body)});
+  const t = await r.text();
+  let j = null; try { j = JSON.parse(t); } catch (e) {}
+  if (!r.ok) throw new Error((j && (j.message || t)) || r.status);
+  return j !== null ? j : t;
+}
+
+function formSpec() {
+  const s = {};
+  const put = (k, v) => { if (v) s[k] = v; };
+  put('host1', $('h1').value.trim()); put('user1', $('u1').value.trim()); put('password1', $('w1').value);
+  put('host2', $('h2').value.trim()); put('user2', $('u2').value.trim()); put('password2', $('w2').value);
+  if (+$('p1').value) s.port1 = +$('p1').value;
+  if (+$('p2').value) s.port2 = +$('p2').value;
+  s.ssl1 = $('ssl1').checked; s.ssl2 = $('ssl2').checked;
+  if ($('gmail1').checked) s.gmail1 = true;
+  if ($('gmail2').checked) s.gmail2 = true;
+  if ($('dry').checked) s.dry = true;
+  if ($('syncinternaldates').checked) s.syncinternaldates = true;
+  if ($('nofoldersizes').checked) s.nofoldersizes = true;
+  if ($('delete1').checked) s.delete1 = true;
+  const extra = $('extra').value.trim();
+  if (extra) Object.assign(s, JSON.parse(extra));
+  return s;
+}
+
+async function startSync() {
+  const m = $('syncmsg'); m.className = 'msg'; m.textContent = '';
+  try {
+    const r = await api('POST', '/api/sync', formSpec());
+    m.textContent = 'started run ' + r.run_id;
+    refreshRuns();
+  } catch (e) { m.className = 'msg bad'; m.textContent = e.message; }
+}
+
+async function addSchedule() {
+  const m = $('schedmsg'); m.className = 'msg'; m.textContent = '';
+  try {
+    await api('POST', '/api/schedules', {
+      name: $('sname').value.trim(), spec: $('sspec').value.trim(),
+      options: JSON.parse($('sopts').value || '{}')});
+    m.textContent = 'added';
+    refreshSched();
+  } catch (e) { m.className = 'msg bad'; m.textContent = e.message; }
+}
+
+async function toggleSched(id, enabled) {
+  await api('POST', '/api/schedules/' + id, {enabled}); refreshSched();
+}
+async function delSched(id) {
+  if (!confirm('delete schedule ' + id + '?')) return;
+  await api('DELETE', '/api/schedules/' + id); refreshSched();
+}
+
+let openLog = null;
+async function showLog(id) {
+  openLog = id;
+  const pre = $('log'); pre.style.display = 'block';
+  const tick = async () => {
+    if (openLog !== id) return;
+    const r = await fetch('/api/runs/' + id + '/log',
+      {headers: {Authorization: 'Bearer ' + tokEl.value}});
+    pre.textContent = await r.text();
+    pre.scrollTop = pre.scrollHeight;
+  };
+  await tick();
+  const iv = setInterval(tick, 2000);
+  setTimeout(() => clearInterval(iv), 300000);
+}
+
+function stCls(r) {
+  if (r.state !== 'done') return 'st-run';
+  return r.exit === 0 ? 'st-done0' : 'st-doneX';
+}
+
+async function refreshRuns() {
+  const rows = (await api('GET', '/api/runs')).reverse();
+  document.querySelector('#runtab tbody').innerHTML = rows.map(r =>
+    `<tr><td>${r.id}</td><td>${r.source}</td><td>${r.dry}</td>` +
+    `<td class="${stCls(r)}">${r.state}${r.state === 'done' ? ' (exit ' + r.exit + ')' : ''}</td>` +
+    `<td>${r.exit === null ? '' : r.exit}</td>` +
+    `<td>${new Date(r.started * 1000).toLocaleString()}</td>` +
+    `<td><button onclick="showLog(${r.id})">log</button></td></tr>`).join('');
+}
+
+async function refreshSched() {
+  const rows = await api('GET', '/api/schedules');
+  document.querySelector('#schedtab tbody').innerHTML = rows.map(s =>
+    `<tr><td>${s.id}</td><td>${s.name}</td><td><code>${s.spec}</code></td>` +
+    `<td>${s.enabled ? 'yes' : 'no'}</td>` +
+    `<td>${s.last_fire ? new Date(s.last_fire * 60000).toLocaleString() : '-'}</td>` +
+    `<td><button onclick="toggleSched(${s.id},${!s.enabled})">${s.enabled ? 'disable' : 'enable'}</button> ` +
+    `<button class="danger" onclick="delSched(${s.id})">delete</button></td></tr>`).join('');
+}
+
+api('GET', '/api/version').then(v => $('ver').textContent = 'v' + v.version).catch(() => {});
+refreshRuns().catch(e => { if (!tokEl.value) $('syncmsg').textContent = 'enter API token top right'; });
+refreshSched().catch(() => {});
+setInterval(() => { refreshRuns().catch(() => {}); }, 15000);
+</script>
+</body>
+</html>

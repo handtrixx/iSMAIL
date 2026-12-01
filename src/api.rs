@@ -10,7 +10,8 @@
 //! Auth: optional bearer token (--apitoken / --apitokenfile). Bind to 127.0.0.1
 //! by default; expose via reverse proxy with TLS.
 
-use crate::{options, sync, VERSION};
+use crate::{options, sched, sync, VERSION};
+use serde_json::Value;
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -23,6 +24,7 @@ pub struct RunMeta {
     pub state: String, // queued | running | done
     pub exit: Option<i32>,
     pub started: u64,
+    pub source: String, // api | sched:<id>
 }
 
 struct Run {
@@ -36,6 +38,15 @@ struct State {
     next_id: Arc<Mutex<u64>>,
     sync_lock: Arc<Mutex<()>>, // one sync at a time (same safety as the CLI loop)
     token: Option<String>,
+    schedules: Arc<Mutex<BTreeMap<u64, sched::Schedule>>>,
+    next_sched: Arc<Mutex<u64>>,
+    sched_file: String,
+}
+
+/// persist the schedule table after every change (crash-safe via rename)
+fn persist(st: &State) {
+    let list: Vec<sched::Schedule> = st.schedules.lock().unwrap().values().cloned().collect();
+    let _ = sched::save(&st.sched_file, &list);
 }
 
 /// Convert a JSON option object into CLI tokens, validated against the same
@@ -83,6 +94,45 @@ pub fn spec_to_tokens(v: &serde_json::Value) -> Result<Vec<String>, String> {
         }
     }
     Ok(toks)
+}
+
+/// Validate an option spec against the CLI contract and launch a run.
+/// Shared by POST /api/sync and the scheduler - one code path, one lock.
+fn start_run(st: &State, spec: &serde_json::Value, source: &str) -> Result<u64, (&'static str, String)> {
+    let toks = spec_to_tokens(spec).map_err(|e| ("400 Bad Request", e))?;
+    let parsed = options::parse(&toks).map_err(|e| ("400 Bad Request", format!("{e:?}")))?;
+    let missing = options::missing_credentials(&parsed);
+    if !missing.is_empty() {
+        return Err(("400 Bad Request", format!("missing: {}", missing.join(" "))));
+    }
+    let cfg = sync::config_from(&parsed);
+    let id = {
+        let mut n = st.next_id.lock().unwrap();
+        *n += 1;
+        *n
+    };
+    {
+        let mut runs = st.runs.lock().unwrap();
+        runs.insert(id, Run {
+            meta: RunMeta { id, dry: cfg.dry, state: "running".into(), exit: None, started: epoch(), source: source.into() },
+            log: String::new(),
+        });
+    }
+    let st2 = st.clone();
+    std::thread::spawn(move || {
+        let _guard = st2.sync_lock.lock().unwrap(); // serialize syncs
+        let mut sink = LogSink { runs: st2.runs.clone(), id };
+        let code = match sync::run(&cfg, &mut sink) {
+            Ok(_) => 0,
+            Err(_) => 1,
+        };
+        let mut runs = st2.runs.lock().unwrap();
+        if let Some(r) = runs.get_mut(&id) {
+            r.meta.state = "done".into();
+            r.meta.exit = Some(code);
+        }
+    });
+    Ok(id)
 }
 
 fn respond(stream: &mut TcpStream, status: &str, ctype: &str, body: &str) {
@@ -142,53 +192,75 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
                 Ok(v) => v,
                 Err(e) => return Ok(respond(&mut stream, "400 Bad Request", "text/plain", &format!("invalid JSON: {e}\n"))),
             };
-            let toks = match spec_to_tokens(&spec) {
-                Ok(t) => t,
-                Err(e) => return Ok(respond(&mut stream, "400 Bad Request", "text/plain", &e)),
-            };
-            let parsed = match options::parse(&toks) {
-                Ok(p) => p,
-                Err(e) => return Ok(respond(&mut stream, "400 Bad Request", "text/plain", &format!("{e:?}"))),
-            };
-            let missing = options::missing_credentials(&parsed);
-            if !missing.is_empty() {
-                return Ok(respond(&mut stream, "400 Bad Request", "text/plain", &format!("missing: {}", missing.join(" "))));
+            match start_run(st, &spec, "api") {
+                Ok(id) => Ok(respond(&mut stream, "202 Accepted", "application/json", &format!("{{\"run_id\":{id}}}"))),
+                Err((code, msg)) => Ok(respond(&mut stream, code, "text/plain", &msg)),
             }
-            let cfg = sync::config_from(&parsed);
-            let id = {
-                let mut n = st.next_id.lock().unwrap();
-                *n += 1;
-                *n
+        }
+        ("GET", "/api/schedules") => {
+            let list: Vec<String> = st.schedules.lock().unwrap().values()
+                .map(|s| s.to_json().to_string()).collect();
+            Ok(respond(&mut stream, "200 OK", "application/json", &format!("[{}]", list.join(","))))
+        }
+        ("POST", "/api/schedules") => {
+            let v: serde_json::Value = match serde_json::from_str(&body) {
+                Ok(v) => v,
+                Err(e) => return Ok(respond(&mut stream, "400 Bad Request", "text/plain", &format!("invalid JSON: {e}\n"))),
             };
-            {
-                let mut runs = st.runs.lock().unwrap();
-                runs.insert(id, Run {
-                    meta: RunMeta { id, dry: cfg.dry, state: "running".into(), exit: None, started: epoch() },
-                    log: String::new(),
-                });
-            }
-            let st2 = st.clone();
-            std::thread::spawn(move || {
-                let _guard = st2.sync_lock.lock().unwrap(); // serialize syncs
-                let mut sink = LogSink { runs: st2.runs.clone(), id };
-                let code = match sync::run(&cfg, &mut sink) {
-                    Ok(_) => 0,
-                    Err(_) => 1,
-                };
-                let mut runs = st2.runs.lock().unwrap();
-                if let Some(r) = runs.get_mut(&id) {
-                    r.meta.state = "done".into();
-                    r.meta.exit = Some(code);
+            match sched::Schedule::from_json(&v) {
+                Err(e) => Ok(respond(&mut stream, "400 Bad Request", "text/plain", &e)),
+                Ok(mut s) => {
+                    let id = { let mut n = st.next_sched.lock().unwrap(); *n += 1; *n };
+                    s.id = id;
+                    if s.name.is_empty() { s.name = format!("schedule {id}"); }
+                    st.schedules.lock().unwrap().insert(id, s.clone());
+                    persist(st);
+                    Ok(respond(&mut stream, "201 Created", "application/json", &s.to_json().to_string()))
                 }
-            });
-            Ok(respond(&mut stream, "202 Accepted", "application/json", &format!("{{\"run_id\":{id}}}")))
+            }
+        }
+        ("POST", p) if p.starts_with("/api/schedules/") && p["/api/schedules/".len()..].parse::<u64>().is_ok() => {
+            let id = p["/api/schedules/".len()..].parse().unwrap();
+            let v: serde_json::Value = match serde_json::from_str(&body) {
+                Ok(v) => v,
+                Err(e) => return Ok(respond(&mut stream, "400 Bad Request", "text/plain", &format!("invalid JSON: {e}\n"))),
+            };
+            let mut guard = st.schedules.lock().unwrap();
+            match guard.get_mut(&id) {
+                None => Ok(respond(&mut stream, "404 Not Found", "text/plain", "no such schedule\n")),
+                Some(s) => {
+                    let mut next = s.clone();
+                    if let Some(n) = v.get("name").and_then(Value::as_str) { next.name = n.to_string(); }
+                    if let Some(sp) = v.get("spec").and_then(Value::as_str) { next.spec = sp.to_string(); }
+                    if let Some(o) = v.get("options") { next.options = o.clone(); }
+                    if let Some(e) = v.get("enabled").and_then(Value::as_bool) { next.enabled = e; }
+                    if sched::Cron::parse(&next.spec).is_err() {
+                        return Ok(respond(&mut stream, "400 Bad Request", "text/plain", "bad cron spec"));
+                    }
+                    *s = next.clone();
+                    drop(guard);
+                    persist(st);
+                    Ok(respond(&mut stream, "200 OK", "application/json", &next.to_json().to_string()))
+                }
+            }
+        }
+        ("DELETE", p) if p.starts_with("/api/schedules/") && p["/api/schedules/".len()..].parse::<u64>().is_ok() => {
+            let id = p["/api/schedules/".len()..].parse().unwrap();
+            let removed = st.schedules.lock().unwrap().remove(&id).is_some();
+            if removed { persist(st); }
+            Ok(respond(&mut stream, if removed { "200 OK" } else { "404 Not Found" },
+                "application/json", if removed { "{}" } else { "\"no such schedule\"" }))
+        }
+        ("GET", "/") | ("GET", "/index.html") => {
+            Ok(respond(&mut stream, "200 OK", "text/html; charset=utf-8",
+                include_str!("../static/ui.html")))
         }
         ("GET", "/api/runs") => {
             let runs = st.runs.lock().unwrap();
             let items: Vec<String> = runs.values().map(|r| {
-                format!("{{\"id\":{},\"dry\":{},\"state\":\"{}\",\"exit\":{},\"started\":{}}}",
+                format!("{{\"id\":{},\"dry\":{},\"state\":\"{}\",\"exit\":{},\"started\":{},\"source\":\"{}\"}}",
                     r.meta.id, r.meta.dry, r.meta.state,
-                    r.meta.exit.map_or("null".into(), |e| e.to_string()), r.meta.started)
+                    r.meta.exit.map_or("null".into(), |e| e.to_string()), r.meta.started, r.meta.source)
             }).collect();
             Ok(respond(&mut stream, "200 OK", "application/json", &format!("[{}]", items.join(","))))
         }
@@ -224,23 +296,67 @@ impl std::fmt::Write for LogSink {
     }
 }
 
+/// One tick per 10 s: any enabled schedule whose cron matches the current
+/// local minute and that has not fired this minute yet starts a run.
+fn scheduler_loop(st: State) {
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        let now = chrono::Local::now();
+        let minute = now.timestamp() / 60;
+        let due: Vec<sched::Schedule> = {
+            let mut guard = st.schedules.lock().unwrap();
+            let mut due = Vec::new();
+            for s in guard.values_mut() {
+                if !s.enabled || s.last_fire == minute {
+                    continue;
+                }
+                if let Ok(c) = sched::Cron::parse(&s.spec) {
+                    if c.matches(&now) {
+                        s.last_fire = minute;
+                        due.push(s.clone());
+                    }
+                }
+            }
+            if !due.is_empty() {
+                drop(guard);
+                persist(&st);
+            }
+            due
+        };
+        for s in due {
+            let _ = start_run(&st, &s.options, &format!("sched:{}", s.id));
+        }
+    }
+}
+
 fn epoch() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-pub fn serve(listen: &str, token: Option<String>) -> std::io::Result<()> {
+pub fn serve(listen: &str, token: Option<String>, sched_file: &str) -> std::io::Result<()> {
     let listener = TcpListener::bind(listen)?;
-    println!("iSMAIL API listening on http://{listen}");
-    serve_on(listener, token)
+    println!("iSMAIL API listening on http://{listen} (schedules: {sched_file})");
+    serve_on(listener, token, sched_file)
 }
 
-pub fn serve_on(listener: TcpListener, token: Option<String>) -> std::io::Result<()> {
+pub fn serve_on(listener: TcpListener, token: Option<String>, sched_file: &str) -> std::io::Result<()> {
+    let initial: BTreeMap<u64, sched::Schedule> =
+        sched::load(sched_file).into_iter().map(|s| (s.id, s)).collect();
+    let max_id = initial.keys().copied().max().unwrap_or(0);
     let st = State {
         runs: Arc::new(Mutex::new(BTreeMap::new())),
         next_id: Arc::new(Mutex::new(0)),
         sync_lock: Arc::new(Mutex::new(())),
         token,
+        schedules: Arc::new(Mutex::new(initial)),
+        next_sched: Arc::new(Mutex::new(max_id)),
+        sched_file: sched_file.to_string(),
     };
+    {
+        // scheduler thread: evaluates cron specs in-process (no host crons)
+        let st2 = st.clone();
+        std::thread::spawn(move || scheduler_loop(st2));
+    }
     for conn in listener.incoming() {
         match conn {
             Ok(s) => {
@@ -294,7 +410,7 @@ mod tests {
     fn api_endpoints() {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap().to_string();
-        std::thread::spawn(move || { serve_on(l, Some("sekret".into())).unwrap(); });
+        std::thread::spawn(move || { serve_on(l, Some("sekret".into()), "/tmp/ismail-test-sched.json").unwrap(); });
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert_eq!(http_get(&addr, "/api/version", None).0, 401);
         let (code, body) = http_get(&addr, "/api/version", Some("sekret"));
@@ -302,5 +418,46 @@ mod tests {
         assert!(body.contains(VERSION));
         assert_eq!(http_get(&addr, "/api/runs", Some("sekret")).0, 200);
         assert_eq!(http_get(&addr, "/api/nope", Some("sekret")).0, 404);
+        let (code, body) = http_get(&addr, "/", Some("sekret"));
+        assert_eq!(code, 200);
+        assert!(body.contains("<title>iSMAIL - operations</title>"), "UI served at /");
+    }
+
+    fn http_req(method: &str, addr: &str, path: &str, auth: &str, body: &str) -> (u16, String) {
+        let mut s = TcpStream::connect(addr).unwrap();
+        write!(s, "{method} {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {auth}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        let mut buf = String::new();
+        s.read_to_string(&mut buf).unwrap();
+        (buf[9..12].parse().unwrap(), buf)
+    }
+
+    #[test]
+    fn schedules_crud_and_persist() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let file = format!("/tmp/ismail-sched-test-{}.json", std::process::id());
+        let f2 = file.clone();
+        std::thread::spawn(move || { serve_on(l, Some("sekret".into()), &f2).unwrap(); });
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        // reject bad cron
+        let (c, _) = http_req("POST", &addr, "/api/schedules", "sekret", r#"{"name":"x","spec":"99 * * * *","options":{}}"#);
+        assert_eq!(c, 400);
+        // create valid
+        let (c, b) = http_req("POST", &addr, "/api/schedules", "sekret",
+            r#"{"name":"nightly","spec":"30 2 * * *","options":{"host1":"a","dry":true}}"#);
+        assert_eq!(c, 201);
+        assert!(b.contains("nightly"));
+        // persisted to disk
+        assert!(std::fs::read_to_string(&file).unwrap().contains("nightly"));
+        // disable
+        let (c, b) = http_req("POST", &addr, "/api/schedules/1", "sekret", r#"{"enabled":false}"#);
+        assert_eq!(c, 200);
+        assert!(b.contains("\"enabled\":false"));
+        // delete
+        let (c, _) = http_req("DELETE", &addr, "/api/schedules/1", "sekret", "");
+        assert_eq!(c, 200);
+        let (c, _) = http_req("DELETE", &addr, "/api/schedules/1", "sekret", "");
+        assert_eq!(c, 404);
+        std::fs::remove_file(&file).ok();
     }
 }

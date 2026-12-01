@@ -1,0 +1,5 @@
+target
+old-ts
+rustup-install.log
+.git
+docs
