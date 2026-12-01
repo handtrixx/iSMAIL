@@ -12,6 +12,7 @@ WORKDIR /s
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY static ./static
+COPY spec ./spec
 RUN cargo build --release --target x86_64-unknown-linux-musl
 
 FROM scratch
