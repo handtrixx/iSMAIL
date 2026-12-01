@@ -11,9 +11,11 @@ use std::sync::Arc;
 
 const MSG: &str = "From: a@x\r\nSubject: t\r\n\r\nhello\r\n";
 
-fn handle_conn(sock: TcpStream, appended: Arc<AtomicUsize>, is_dst: bool, fail: Option<&str>) -> std::io::Result<()> {
+fn handle_conn(sock: TcpStream, appended: Arc<AtomicUsize>, fail: Option<&str>, idle_push: Option<&str>) -> std::io::Result<()> {
     let mut reader = BufReader::new(sock.try_clone()?);
     let mut w = sock;
+    let mut is_dst = false; // set when the client logs in as the "dst-u" account
+    let mut idle_tag = String::new();
     w.write_all(b"* OK IMAP4rev1 mock\r\n")?;
     loop {
         let mut line = String::new();
@@ -29,11 +31,20 @@ fn handle_conn(sock: TcpStream, appended: Arc<AtomicUsize>, is_dst: bool, fail: 
                 continue;
             }
         }
-        if up.contains("CAPABILITY") {
-            w.write_all(b"* CAPABILITY IMAP4rev1 STARTTLS LITERAL+\r\n")?;
-            w.write_all(format!("{tag} OK\r\n").as_bytes())?;
+        if up.trim() == "DONE" {
+            w.write_all(format!("{} OK IDLE terminated\r\n", idle_tag).as_bytes())?;
         } else if up.contains("LOGIN") {
+            is_dst = up.contains("DST");
             w.write_all(format!("{tag} OK LOGIN ok\r\n").as_bytes())?;
+        } else if up.contains("IDLE") {
+            idle_tag = tag.clone();
+            w.write_all(b"+ idling\r\n")?;
+            if let Some(p) = idle_push {
+                w.write_all(p.as_bytes())?;
+            }
+        } else if up.contains("CAPABILITY") {
+            w.write_all(b"* CAPABILITY IMAP4rev1 STARTTLS LITERAL+ IDLE\r\n")?;
+            w.write_all(format!("{tag} OK\r\n").as_bytes())?;
         } else if up.contains("LIST") {
             w.write_all(b"* LIST (\\HasNoChildren) \".\" \"INBOX\"\r\n")?;
             w.write_all(format!("{tag} OK\r\n").as_bytes())?;
@@ -103,7 +114,28 @@ fn spawn_mock_with(fail: Option<&'static str>) -> (u16, Arc<AtomicUsize>) {
                 let a2 = a.clone();
                 let f = if i == 0 { fail } else { None };
                 std::thread::spawn(move || {
-                    let _ = handle_conn(s, a2, i == 1, f);
+                    let _ = handle_conn(s, a2, f, None);
+                });
+            }
+        }
+    });
+    (port, appended)
+}
+
+/// IDLE-mode mock: the Nth accepted connection pushes `pushes[N]` after +idling
+/// (only the watcher connection ever sends IDLE, so index = watcher sequence).
+fn spawn_mock_idle(pushes: &'static [&'static str]) -> (u16, Arc<AtomicUsize>) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let appended = Arc::new(AtomicUsize::new(0));
+    let a = appended.clone();
+    std::thread::spawn(move || {
+        for i in 0..8u8 {
+            if let Ok((s, _)) = l.accept() {
+                let a2 = a.clone();
+                let p = pushes.get(i as usize).copied();
+                std::thread::spawn(move || {
+                    let _ = handle_conn(s, a2, None, p);
                 });
             }
         }
@@ -114,7 +146,7 @@ fn spawn_mock_with(fail: Option<&'static str>) -> (u16, Arc<AtomicUsize>) {
 fn cfg(port: u16) -> Config {
     Config {
         h1: "127.0.0.1".into(), p1: port, u1: "u".into(), pw1: "p".into(), tls1: false,
-        h2: "127.0.0.1".into(), p2: port, u2: "u".into(), pw2: "p".into(), tls2: false,
+        h2: "127.0.0.1".into(), p2: port, u2: "dst-u".into(), pw2: "p".into(), tls2: false,
         tok1: None, tok2: None,
         dry: false, delete1: false, sync_duplicates: false,
         folders_only: vec![], include: vec![], exclude: vec![],
@@ -269,4 +301,35 @@ fn delete1_store_refusal_is_a_hard_error() {
     let r = run(&c, &mut out);
     assert!(r.is_err(), "refused UID STORE in the delete1 path must abort");
     assert!(format!("{:?}", r.unwrap_err()).contains("UID STORE"));
+}
+
+#[test]
+fn idle_push_triggers_the_next_round() {
+    // accept order: idx0/1 = round 1 (src,dst), idx2 = watcher -> EXISTS push
+    let (port, appended) = spawn_mock_idle(&["", "", "* 3 EXISTS\r\n"]);
+    let mut out = String::new();
+    let n = idle_loop(
+        &cfg(port), &mut out, Some(2),
+        std::time::Duration::from_secs(5), std::time::Duration::from_millis(50),
+    )
+    .expect("idle loop returns at its round bound");
+    assert_eq!(n, 2);
+    assert_eq!(appended.load(Ordering::SeqCst), 4, "each round copies 2 messages");
+    assert!(out.contains("watching INBOX"), "{out}");
+    assert!(out.contains("push (EXISTS)"), "{out}");
+}
+
+#[test]
+fn idle_session_drop_reconnects_and_push_still_drives() {
+    // watcher 1 gets BYE (drop -> backoff -> reconnect), watcher 2 gets the EXISTS
+    let (port, appended) = spawn_mock_idle(&["", "", "* BYE server closing\r\n", "* 3 EXISTS\r\n"]);
+    let mut out = String::new();
+    let n = idle_loop(
+        &cfg(port), &mut out, Some(2),
+        std::time::Duration::from_secs(5), std::time::Duration::from_millis(50),
+    )
+    .expect("idle loop survives a dropped IDLE session");
+    assert_eq!(n, 2);
+    assert_eq!(appended.load(Ordering::SeqCst), 4);
+    assert!(out.contains("closed the IDLE session"), "{out}");
 }

@@ -345,5 +345,67 @@ fn message_id(header: &[u8]) -> Option<String> {
     Some(id.to_string())
 }
 
+/// iSMAIL extension (--idle1): RFC 2177 push mode instead of time-based schedules.
+/// Sync a round, then watch the source INBOX; a server push retriggers immediately.
+/// Only the wait survives failures: a failed round retries after `backoff` (never
+/// waits - if the destination is down the push for the next mail would hang the
+/// watcher), and a dropped watch reconnects. `rounds` is a test bound; None = forever.
+pub fn idle_loop(
+    cfg: &Config,
+    out: &mut impl std::fmt::Write,
+    rounds: Option<usize>,
+    idle_wait: std::time::Duration,
+    backoff: std::time::Duration,
+) -> std::io::Result<u64> {
+    let mut done = 0usize;
+    loop {
+        let round_ok = match run(cfg, out) {
+            Ok(_stats) => true,
+            Err(e) => {
+                let _ = writeln!(out, "Idle: sync round failed: {e} - retrying in {}s", backoff.as_secs());
+                false
+            }
+        };
+        done += 1;
+        if let Some(m) = rounds {
+            if done >= m {
+                return Ok(done as u64);
+            }
+        }
+        if !round_ok {
+            std::thread::sleep(backoff);
+            continue;
+        }
+        let _ = writeln!(
+            out,
+            "Idle: round {done} complete, watching INBOX of {} (RFC 2177 IDLE)",
+            cfg.h1
+        );
+        // persistent watch: renew without consuming a round, reconnect on drops
+        loop {
+            match connect(&cfg.h1, cfg.p1, &cfg.u1, &cfg.pw1, cfg.tok1.as_deref(), cfg.tls1)
+                .and_then(|mut c| {
+                    c.select("INBOX")?;
+                    c.idle(idle_wait)
+                })
+            {
+                Ok(crate::imap::IdleEvent::Exists) => {
+                    let _ = writeln!(out, "Idle: push (EXISTS) on INBOX of {} - syncing now", cfg.h1);
+                    break;
+                }
+                Ok(crate::imap::IdleEvent::Renew) => continue, // re-issue IDLE (< 29 min server cap)
+                Ok(crate::imap::IdleEvent::Dropped) => {
+                    let _ = writeln!(out, "Idle: server closed the IDLE session - reconnecting in {}s", backoff.as_secs());
+                    std::thread::sleep(backoff);
+                }
+                Err(e) => {
+                    let _ = writeln!(out, "Idle: watch connection failed: {e} - retrying in {}s", backoff.as_secs());
+                    std::thread::sleep(backoff);
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod mock_tests;

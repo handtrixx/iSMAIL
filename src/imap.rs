@@ -21,8 +21,16 @@ pub struct Reply {
 pub struct Imap {
     stream: Boxed,
     base: Option<TcpStream>, // kept for STARTTLS upgrade
+    sock: TcpStream,         // always-available handle to the same fd (timeout control for IDLE)
     tag: u32,
     pub caps: Vec<String>,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum IdleEvent {
+    Exists, // push: new mail (or other untagged EXISTS)
+    Renew,  // wait elapsed - caller re-issues IDLE (servers time IDLE out ~29 min)
+    Dropped, // server ended the session (BYE/EOF/early tagged reply)
 }
 
 pub struct FetchItem {
@@ -43,7 +51,7 @@ impl Imap {
         let tcp = TcpStream::connect((host, port))?;
         tcp.set_read_timeout(Some(Duration::from_secs(60)))?;
         tcp.set_write_timeout(Some(Duration::from_secs(60)))?;
-        let mut im = Imap { stream: Box::new(tcp.try_clone()?), base: Some(tcp), tag: 0, caps: vec![] };
+        let mut im = Imap { stream: Box::new(tcp.try_clone()?), sock: tcp.try_clone()?, base: Some(tcp), tag: 0, caps: vec![] };
         if implicit_tls && port == 993 {
             im.upgrade_tls(host)?;
         }
@@ -367,6 +375,55 @@ impl Imap {
             return Err(std::io::Error::other(format!("EXPUNGE: {}", r.status_text)));
         }
         Ok(())
+    }
+
+    /// RFC 2177 IDLE: wait up to `wait` for an untagged push while the mailbox is
+    /// selected. Re-issuing on Renew is the standard defense against the ~29 minute
+    /// server-side IDLE timeout (Gmail). Caller must DONE-handle every return path.
+    pub fn idle(&mut self, wait: Duration) -> std::io::Result<IdleEvent> {
+        self.tag += 1;
+        let tag = format!("a{}", self.tag);
+        if std::env::var_os("ISMAIL_DEBUG").is_some() {
+            eprintln!("[{tag}>] IDLE (wait {}s)", wait.as_secs());
+        }
+        self.stream.write_all(format!("{tag} IDLE\r\n").as_bytes())?;
+        self.stream.flush()?;
+        let cont = self.read_line()?;
+        if !cont.starts_with('+') {
+            return Ok(IdleEvent::Dropped); // no continuation (NO/BAD/early close)
+        }
+        self.sock.set_read_timeout(Some(wait))?;
+        let ev = loop {
+            match self.read_line() {
+                Ok(line) if line.is_empty() => break IdleEvent::Dropped, // EOF
+                Ok(line) if line.starts_with('*') && line.to_uppercase().contains("EXISTS") => {
+                    break IdleEvent::Exists;
+                }
+                Ok(line) if line.to_uppercase().contains("BYE") => break IdleEvent::Dropped,
+                Ok(line) if line.starts_with(&tag) => break IdleEvent::Dropped,
+                Ok(_) => continue, // other untagged (RECENT/EXPUNGE/FETCH): keep waiting
+                Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) => {
+                    break IdleEvent::Renew;
+                }
+                Err(e) => {
+                    self.sock.set_read_timeout(Some(Duration::from_secs(60))).ok();
+                    return Err(e);
+                }
+            }
+        };
+        // DONE + drain the tagged completion (best effort - some servers just close)
+        self.sock.set_read_timeout(Some(Duration::from_secs(10))).ok();
+        let _ = self.stream.write_all(b"DONE\r\n");
+        let _ = self.stream.flush();
+        for _ in 0..8 {
+            match self.read_line() {
+                Ok(l) if l.starts_with(&tag) => break,
+                Ok(_) => continue,
+                Err(_) => break,
+            }
+        }
+        self.sock.set_read_timeout(Some(Duration::from_secs(60))).ok();
+        Ok(ev)
     }
 
     pub fn logout(&mut self) -> std::io::Result<()> {

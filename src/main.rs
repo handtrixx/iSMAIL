@@ -16,12 +16,16 @@ const EXIT_USAGE: i32 = 64; // imapsync 2.326: unknown option -> 64 (verified li
 const EXIT_CONFIG: i32 = 101; // imapsync 2.326: missing credentials -> 101 (verified live)
 
 fn main() {
-    let raw: Vec<String> = std::env::args().skip(1).collect();
+    let mut raw: Vec<String> = std::env::args().skip(1).collect();
 
     // iSMAIL extensions (imapsync would exit 64 on these - they are consumed
     // here before the CLI contract parser ever sees them):
     //   --serve [--listen 127.0.0.1:8120] [--apitoken T | --apitokenfile F]
     //          [--schedulefile schedules.json]
+    //   --idle1  RFC 2177 push mode: sync, then wait for EXISTS on the source
+    //          INBOX instead of running on a schedule
+    let idle1 = raw.iter().any(|a| a == "--idle1");
+    raw.retain(|a| a != "--idle1");
     if raw.iter().any(|a| a == "--serve") {
         let get = |flag: &str| raw.iter().position(|a| a == flag).and_then(|i| raw.get(i + 1)).cloned();
         let listen = get("--listen").unwrap_or_else(|| "127.0.0.1:8120".into());
@@ -47,6 +51,7 @@ fn main() {
         println!(
             "iSMAIL - drop-in Rust rewrite of imapsync.\n\
              Usage: ismail --host1 H1 --user1 U1 --password1 P1 --host2 H2 --user2 U2 --password2 P2 [options]\n\
+             iSMAIL extensions: --serve (API+UI+scheduler), --idle1 (IMAP IDLE push mode).\n\
              Full compatibility option list: see spec/flags.json (extracted from imapsync 2.326)."
         );
         std::process::exit(0);
@@ -97,6 +102,27 @@ fn main() {
     }
 
     let cfg = sync::config_from(&parsed);
+
+    if idle1 {
+        struct Stdout;
+        impl std::fmt::Write for Stdout {
+            fn write_str(&mut self, s: &str) -> std::fmt::Result {
+                print!("{s}");
+                std::io::Write::flush(&mut std::io::stdout()).map_err(|_| std::fmt::Error)
+            }
+        }
+        // forever watcher: 2 min IDLE renew (under the ~29 min server cap), 30 s backoff
+        match sync::idle_loop(&cfg, &mut Stdout, None,
+            std::time::Duration::from_secs(120), std::time::Duration::from_secs(30))
+        {
+            Ok(_) => std::process::exit(0),
+            Err(e) => {
+                eprintln!("iSMAIL: {e}");
+                std::process::exit(EXIT_FAIL);
+            }
+        }
+    }
+
     let mut out = String::new();
     let code = match sync::run(&cfg, &mut out) {
         Ok(_stats) => {
