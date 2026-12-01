@@ -49,3 +49,7 @@ Exit codes verified live against the production binary:
 ```sh
 cargo test    # 17 tests: contract, production lines, mock-server e2e
 ```
+
+## Website
+
+Static project site lives in [`docs/`](docs/index.html) (GitHub Pages-ready: serve the repo `docs/` folder).

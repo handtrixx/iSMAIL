@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iSMAIL — Rust rewrite of imapsync</title>
+<meta name="description" content="iSMAIL: a from-scratch Rust rewrite of imapsync with 1:1 CLI and log-output compatibility, a web API for every command, and a web UI for ad-hoc and scheduled mail sync.">
+<style>
+  :root{--bg:#0e1116;--panel:#161b22;--ink:#e6edf3;--dim:#8b949e;--acc:#f78166;--line:#2d333b;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  main{max-width:880px;margin:0 auto;padding:2.5rem 1.25rem 4rem}
+  h1{font-size:2.2rem;margin:.2em 0 .1em;letter-spacing:-.02em}
+  h1 .m{color:var(--acc)}
+  .tag{color:var(--dim);margin:0 0 1.6rem}
+  h2{font-size:1.15rem;margin:2.2rem 0 .6rem;color:var(--acc);text-transform:uppercase;letter-spacing:.08em;font-size:.85rem}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:.8rem;margin:.6rem 0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1rem 1.1rem}
+  .card b{display:block;margin-bottom:.3em}
+  .card span{color:var(--dim);font-size:.92rem}
+  pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1rem;overflow-x:auto;font:.85rem/1.55 var(--mono)}
+  code{font:.9em var(--mono);color:#ffa657}
+  pre .c{color:var(--dim)}
+  table{width:100%;border-collapse:collapse;font-size:.92rem}
+  th,td{text-align:left;padding:.5rem .6rem;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--dim);font-weight:600}
+  .ok{color:#3fb950}.wip{color:#d29922}.soon{color:var(--dim)}
+  a{color:#58a6ff}
+  footer{margin-top:3rem;color:var(--dim);font-size:.85rem;border-top:1px solid var(--line);padding-top:1rem}
+</style>
+</head>
+<body>
+<main>
+  <h1>i<span class="m">SMAIL</span></h1>
+  <p class="tag">A from-scratch <strong>Rust</strong> rewrite of <a href="https://github.com/imapsync/imapsync">imapsync</a> — same command line, same log output, plus a web API and UI.</p>
+
+  <h2>Why</h2>
+  <p>imapsync is the de-facto standard for mailbox-to-mailbox IMAP migration and sync. It is Perl,
+  it has no API, and scheduling means hand-written shell loops. iSMAIL keeps the exact behaviour
+  you depend on and adds what never existed: a single-binary Rust engine, an HTTP API covering every
+  CLI command, and a web UI with a scheduler — all in one deployable image.</p>
+
+  <h2>Goals</h2>
+  <div class="grid">
+    <div class="card"><b>1:1 CLI &amp; log compatibility</b><span>325 accepted option spellings extracted from the live imapsync 2.326 option spec; identical exit codes (0 / 1 / 64 / 101); imapsync-style transcripts with the same statistics keys, so existing log consumers keep working.</span></div>
+    <div class="card"><b>Web API</b><span>Every CLI option and operation reachable over HTTP: start a dry-run or sync, follow its transcript live, manage credentials.</span></div>
+    <div class="card"><b>Web UI &amp; scheduler</b><span>Ad-hoc runs and scheduled operations — the production shell loop replaced by something you can watch, pause and audit.</span></div>
+    <div class="card"><b>One fat image</b><span>Engine, API, UI and scheduler in a single static Rust binary in a single container.</span></div>
+  </div>
+
+  <h2>CLI, exactly as you know it</h2>
+  <pre><span class="c"># drop-in: same flags, same semantics, --dry plans without touching mail</span>
+ismail --host1 imap.gmail.com --user1 you@gmail.com --password1 'app-pass' \
+       --ssl1 --gmail1 \
+       --host2 mail.example.com --user2 you@example.com --password2 'secret' --ssl2 \
+       --delete1 --syncinternaldates --dry</pre>
+  <p>No dependencies (pure-Rust TLS), no Perl, no CPAN. <code>--optionsfile</code>, negations
+  (<code>--nofoldersizes</code>), repeated options (<code>--exclude a --exclude b</code>),
+  presets (<code>--gmail1</code>, <code>--office1</code>) and <code>--f1f2</code>/<code>--regextrans2</code>
+  folder mapping all behave like the original.</p>
+
+  <h2>Status</h2>
+  <table>
+    <tr><th>Area</th><th>State</th></tr>
+    <tr><td>CLI contract: 325 spellings, exit-code parity</td><td class="ok">done</td></tr>
+    <tr><td>Engine: TLS/STARTTLS, XOAUTH2, presets, automap, include/exclude, dry plans</td><td class="ok">done</td></tr>
+    <tr><td>Production parity: 4/4 live mailboxes MATCH on --dry (vs imapsync 2.326)</td><td class="ok">done</td></tr>
+    <tr><td>Log-output parity: statistics, folder loop, automap lines identical</td><td class="wip">in progress</td></tr>
+    <tr><td>Web API (all CLI commands over HTTP)</td><td class="soon">planned</td></tr>
+    <tr><td>Web UI + scheduler + single image</td><td class="soon">planned</td></tr>
+  </table>
+
+  <h2>Verified against the real thing</h2>
+  <p>Parity is not aspirational: iSMAIL and imapsync 2.326 run the same live production mailboxes
+  (Gmail, GMX, iCloud) side by side in <code>--dry</code> mode, and their copy-plans and statistics
+  are compared automatically — duplicate counts, headerless-message counts and folder mappings match
+  exactly.</p>
+
+  <h2>Links</h2>
+  <ul>
+    <li>Source: <a href="https://github.com/handtrixx/iSMAIL/tree/rust-rewrite">github.com/handtrixx/iSMAIL</a> (branch <code>rust-rewrite</code>)</li>
+    <li>Original: <a href="https://github.com/imapsync/imapsync">imapsync</a> — iSMAIL is an independent AGPL-3.0 reimplementation, not a fork</li>
+  </ul>
+
+  <footer>AGPL-3.0-or-later · no affiliation with Gilles Lamiral / imapsync</footer>
+</main>
+</body>
+</html>
