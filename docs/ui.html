@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web UI &amp; scheduler — iSMAIL</title>
+<meta name="description" content="iSMAIL web UI walkthrough: ad-hoc sync runs with live transcripts, run history, and cron schedules managed in the browser.">
+<link rel="stylesheet" href="docs.css">
+</head>
+<body>
+<main>
+  <h1>i<span class="m">SMAIL</span> <span style="font-size:1rem;color:var(--dim)">/ web UI &amp; scheduler</span></h1>
+  <nav>
+    <a href="index.html">home</a>
+    <a href="quickstart.html">quickstart</a>
+    <a href="api.html">API</a>
+    <a class="cur" href="ui.html">UI &amp; scheduler</a>
+  </nav>
+
+  <p>Point a browser at the server root (default <code>http://127.0.0.1:8120/</code>). The whole
+  UI is one page baked into the binary — no assets, no CDN. It talks to the same
+  <a href="api.html">HTTP API</a>, so anything you can do here you can script.</p>
+
+  <h2>API token</h2>
+  <p>The token field at the top holds the bearer token. It is kept in
+  <code>sessionStorage</code> — per tab, gone when the tab closes, never sent anywhere except
+  your iSMAIL server.</p>
+
+  <h2>Run tab: ad-hoc syncs</h2>
+  <p>The form covers the everyday flags: host/user/password for both sides, ports,
+  <code>ssl1/ssl2</code>, the <code>gmail1/gmail2</code> presets, <code>dry</code>,
+  <code>syncinternaldates</code>, <code>nofoldersizes</code> and <code>delete1</code>.
+  The <b>extra options</b> box takes any further CLI options as a JSON object
+  (<code>{"exclude":["Trash"],"regextrans2":["s/^INBOX\\./X/"]}</code>) — it is merged into the
+  request, so the form is a shortcut, not a cage.</p>
+  <p>Press <b>run</b> and the transcript streams below the <b>Runs</b> table while the sync works —
+  the same imapsync-style output you would get on the CLI. Scheduled runs appear in that table too
+  (source <code>sched:&lt;id&gt;</code>), which turns the page into a live view of your nightly
+  mail sync instead of a blind cron.</p>
+
+  <h2>Schedule tab: cron without crons</h2>
+  <p>Add a schedule with a name, a 5-field cron spec and the options as a JSON object (identical
+  to the <code>POST /api/sync</code> body — the form placeholder shows the shape). Each schedule
+  row can be disabled/enabled or deleted. The scheduler lives <i>inside</i> the process: it ticks
+  every 10 s, fires in the server's local time, and persists everything to the schedule file, so
+  a restart keeps your setup.</p>
+  <div class="note">Schedules store their options — including passwords — in the schedule file so
+  they can replay unattended. Protect that file (permissions, backup location) and prefer
+  revocable app passwords. Details on the <a href="quickstart.html">security notes</a>.</div>
+
+  <h2>Why in-app scheduling?</h2>
+  <p>Mail sync at its core is a fragile loop of credentials, flaky networks and long transcripts.
+  Keeping the schedule next to the runs means: one deployable instead of container + crontab,
+  every fire leaves a browsable transcript, and pausing a bad sync is a click instead of an
+  edit-and-redeploy.</p>
+
+  <footer>AGPL-3.0-or-later · no affiliation with Gilles Lamiral / imapsync ·
+  <a href="https://github.com/handtrixx/iSMAIL">source</a></footer>
+</main>
+</body>
+</html>

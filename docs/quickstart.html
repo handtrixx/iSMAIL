@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quickstart — iSMAIL</title>
+<meta name="description" content="iSMAIL quickstart: CLI drop-in usage, exit codes, Docker run, serving the web API, UI and scheduler, and security notes.">
+<link rel="stylesheet" href="docs.css">
+</head>
+<body>
+<main>
+  <h1>i<span class="m">SMAIL</span> <span style="font-size:1rem;color:var(--dim)">/ quickstart</span></h1>
+  <nav>
+    <a href="index.html">home</a>
+    <a class="cur" href="quickstart.html">quickstart</a>
+    <a href="api.html">API</a>
+    <a href="ui.html">UI &amp; scheduler</a>
+  </nav>
+
+  <h2>The CLI is the contract</h2>
+  <p>Every imapsync flag works the way you already know: same spellings (325 accepted forms
+  generated from imapsync 2.326), same exit codes, same statistics-style transcript.
+  <code>--optionsfile</code>, negations (<code>--nofoldersizes</code>), repeated options
+  (<code>--exclude A --exclude B</code>), presets (<code>--gmail1</code>, <code>--office1</code>)
+  and <code>--f1f2</code> / <code>--regextrans2</code> folder mapping included.</p>
+  <pre><code># plan a sync without touching any mail
+ismail --host1 imap.gmail.com --user1 you@gmail.com --password1 'app-pass' --ssl1 --gmail1 \
+       --host2 mail.example.com --user2 you@example.com --password2 'secret' --ssl2 \
+       --delete1 --syncinternaldates --dry</code></pre>
+
+  <table>
+    <tr><th>situation</th><th>exit code</th></tr>
+    <tr><td><code>--help</code> / <code>--version</code> / sync OK</td><td><b>0</b></td></tr>
+    <tr><td>sync / protocol / auth failure</td><td><b>1</b></td></tr>
+    <tr><td>unknown option</td><td><b>64</b></td></tr>
+    <tr><td>missing credentials</td><td><b>101</b></td></tr>
+  </table>
+  <p>All four verified live against the production imapsync binary.</p>
+
+  <h2>One static binary, one image</h2>
+  <p>Statically linked musl build, pure-Rust TLS (rustls) with embedded trust roots — no CA
+  bundle, no Perl, no CPAN, nothing to install into the container. The image runs as
+  <code>USER 65534</code> on <code>scratch</code>.</p>
+  <pre><code><span class="c"># build (needs only the Rust toolchain + musl target)</span>
+cargo build --release --target x86_64-unknown-linux-musl
+
+<span class="c"># or build the image (~3 MB)</span>
+docker build -t ismail:0.4.1 --build-arg VERSION=0.4.1 .</code></pre>
+
+  <h2>Serving the API, UI and scheduler</h2>
+  <p><code>--serve</code> starts the long-running mode: HTTP API + embedded web UI + in-process
+  cron scheduler. One binary, no host crons, no sidecars.</p>
+  <table>
+    <tr><th>flag</th><th>meaning</th><th>default</th></tr>
+    <tr><td><code>--serve</code></td><td>start API/UI/scheduler instead of a one-shot sync</td><td>off</td></tr>
+    <tr><td><code>--listen &lt;addr:port&gt;</code></td><td>bind address</td><td><code>127.0.0.1:8120</code></td></tr>
+    <tr><td><code>--apitoken &lt;T&gt;</code> / <code>--apitokenfile &lt;f&gt;</code></td><td>required bearer token for every request (file is trimmed)</td><td>none — <b>API is unauthenticated without one</b></td></tr>
+    <tr><td><code>--schedulefile &lt;f&gt;</code></td><td>where schedules are persisted (atomic writes)</td><td><code>schedules.json</code></td></tr>
+  </table>
+  <pre><code>docker run -d --name ismail \
+  -p 127.0.0.1:8120:8120 \
+  -v ./ismail-data:/data \
+  ismail:0.4.1 \
+    --serve --listen 0.0.0.0:8120 \
+    --apitokenfile /data/token \
+    --schedulefile /data/schedules.json</code></pre>
+  <div class="note">The container runs as uid 65534: the mounted directory must be writable by it
+  (<code>sudo chown 65534 ismail-data</code>), or the schedule file cannot be persisted.</div>
+
+  <h2>Troubleshooting a sync</h2>
+  <p><code>ISMAIL_DEBUG=1</code> prints a redacted IMAP command/response trace for the run —
+  credentials never appear in it, nor in transcripts fetched from the API.</p>
+
+  <h2>Security notes</h2>
+  <ul>
+    <li><b>Bind address:</b> defaults to loopback on purpose. Publish it only through a reverse
+    proxy that terminates TLS and, ideally, adds a second auth layer.</li>
+    <li><b>Bearer token:</b> set one; without it anything that can reach the port can start syncs.
+    Prefer <code>--apitokenfile</code> so the token doesn't show in the process list.</li>
+    <li><b>Schedules persist their options verbatim</b> — including <code>password1/2</code> — in
+    the schedule file, because the scheduler must replay them. Treat that file like a credentials
+    file (<code>chmod 600</code>, on a backed-up but access-controlled volume). Consider app
+    passwords so a leak is revocable.</li>
+    <li><b>Runs and transcripts are in-memory:</b> restarting the server clears them (schedules
+    survive). The schedule file is the durable record.</li>
+  </ul>
+
+  <footer>AGPL-3.0-or-later · no affiliation with Gilles Lamiral / imapsync ·
+  <a href="https://github.com/handtrixx/iSMAIL">source</a></footer>
+</main>
+</body>
+</html>

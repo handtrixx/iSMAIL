@@ -1,55 +1,89 @@
 # iSMAIL
 
-Rust rewrite of [imapsync](https://github.com/imapsync/imapsync) with **100%
-command-line compatibility** — same option spellings, same exit codes, drop-in.
+**imapsync-compatible mail sync in one 3.1 MB static binary — CLI, web API, UI and cron scheduler.**
 
-Tracker: `homelab/tracker` #100 (revival of this repo, formerly a TS CRUD demo
-kept under `old-ts/` for reference).
+iSMAIL is a from-scratch Rust rewrite of [imapsync](https://github.com/imapsync/imapsync):
+the same 325 option spellings, the same exit codes, the same statistics-style transcripts —
+a drop-in for the mailbox-to-mailbox IMAP syncs you already run. Then it adds what the Perl
+original never had: start and follow syncs over an HTTP API, watch them in a web UI, and run
+them on a schedule that lives inside the binary. No Perl, no CPAN, no host crons, no sidecars.
+
+The numbers, all measured rather than claimed:
+
+- **325 accepted option spellings** (213 option keys incl. `!` negations and array options) —
+  contract **generated from the live production imapsync 2.326 binary**, not hand-written
+- **Exit-code parity** verified against that binary: `0` OK, `1` failure, `64` unknown option, `101` missing credentials
+- **4/4 production mailboxes** (Gmail, GMX, iCloud) produce identical `--dry` copy plans side by side with imapsync 2.326
+- **Real sync parity**: 12/12 messages transferred on live test accounts, destination Message-ID sets identical, rerun transfers 0
+- **3.13 MB** `scratch` image: static musl binary, embedded TLS roots (`rustls` + `webpki-roots`), runs as uid 65534, OCI-labelled
+- **30 tests** (unit + mock-IMAP-server e2e), `clippy -D warnings` and a full serve/API/UI smoke test in CI
+
+## Quickstart
+
+```sh
+# plan a sync without touching any mail — flags exactly like imapsync
+ismail --host1 imap.gmail.com --user1 you@gmail.com --password1 'app-pass' --ssl1 --gmail1 \
+       --host2 mail.example.com --user2 you@example.com --password2 'secret' --ssl2 \
+       --delete1 --syncinternaldates --dry
+
+# serve the API + UI + scheduler (defaults to 127.0.0.1:8120)
+ismail --serve --apitokenfile /data/token --schedulefile /data/schedules.json
+```
+
+Or run the image (see [`docs/quickstart.html`](https://handtrixx.github.io/iSMAIL/quickstart.html)
+for volume permissions and security notes):
+
+```sh
+docker build -t ismail:0.4.1 --build-arg VERSION=0.4.1 .
+docker run -d -p 127.0.0.1:8120:8120 -v ./ismail-data:/data ismail:0.4.1 \
+  --serve --listen 0.0.0.0:8120 --apitokenfile /data/token --schedulefile /data/schedules.json
+```
+
+## Documentation
+
+Project site: **<https://handtrixx.github.io/iSMAIL/>** —
+[quickstart](https://handtrixx.github.io/iSMAIL/quickstart.html) ·
+[web API](https://handtrixx.github.io/iSMAIL/api.html) ·
+[UI & scheduler](https://handtrixx.github.io/iSMAIL/ui.html).
+Sources live in [`docs/`](docs/).
 
 ## Compatibility contract (generated, not hand-written)
 
-- `spec/imapsync-2.326.pl` — the **live production binary's source** (imapsync
-  2.326 from the `imapsync` container on handtrixxx.com).
-- `spec/flags.json` — extracted contract: **213 GetOptions keys** (incl. `!`
-  negations and `s@` array options) = **325 accepted spellings**, merged with
-  the `--help` sections for documentation.
+- `spec/imapsync-2.326.pl` — the **live production binary's source** (imapsync 2.326).
+- `spec/flags.json` — extracted contract: **213 GetOptions keys** (incl. `!` negations and
+  `s@` array options) = **325 accepted spellings**, merged with the `--help` sections.
 - `spec/imapsync-2.326-help.txt` — full `--help` output of the production version.
 
-Exit codes verified live against the production binary:
+`POST /api/sync` validates its JSON body against the same `flags.json` — option names are the
+CLI flag names without dashes — so "every CLI option over HTTP" is true by construction, not by
+a second schema that can drift.
 
-| situation | exit code |
-|---|---|
-| `--help` / `--version` | 0 |
-| unknown option | **64** |
-| missing credentials | **101** |
-| sync OK | **0** |
-| sync/protocol/auth failure | **1** |
+## Web API & UI in one sentence each
 
-## Phases (tracker #100)
+- **API:** `POST /api/sync` (any CLI options as JSON) → `run_id`; `GET /api/runs/<id>/log`
+  streams the live transcript (passwords never appear in it); schedules are CRUD over
+  `/api/schedules` with 5-field cron specs. [Full reference](https://handtrixx.github.io/iSMAIL/api.html).
+- **UI:** one page baked into the binary — ad-hoc runs with live transcripts, run history,
+  and schedule management. [Walkthrough](https://handtrixx.github.io/iSMAIL/ui.html).
 
-1. ✅ CLI contract + parser (`src/options.rs`) + test harness
-2. ✅ evaluation: vandelay replaces the *migration* role but is not
-   imapsync-compatible; jmap-client (Apache-2.0) usable for the Stalwart side
-3. ✅ engine core: `src/imap.rs` (sync IMAP client, rustls + webpki-roots —
-   pure Rust, static-friendly) + `src/sync.rs` (folder automap / f1f2 /
-   regextrans2, include/exclude, Message-ID dedup, APPEND with
-   INTERNALDATE+flags, APPENDUID, `--delete1`, gmail/office presets)
-   - verified: mock-server e2e (copies, APPENDUID, dry never appends) and
-     live TLS handshake vs mail.handtrixxx.com:993 (LOGIN rejection of dummy
-     creds proves the full protocol path)
-4. ⏳ hardening: XOAUTH2 token plumbing (Gmail needs an OAuth client;
-   production uses app passwords today), COPYAPPEND same-server path,
-   post-copy flag resync, regex `--exclude` (v1 is substring), log format
-5. ⏳ parity runs on the **host** (sandbox cannot reach gmail:993),
-   side-by-side `--dry` with Perl imapsync until plans match, then swap
-6. ⏳ re-scope tracker #63
-
-## Checks
+## Development
 
 ```sh
-cargo test    # 17 tests: contract, production lines, mock-server e2e
+cargo test   # 30 tests: contract, production flag sets, mock-server e2e, API, scheduler
+cargo clippy --all-targets -- -D warnings
 ```
 
-## Website
+CI (Gitea Actions) runs clippy, tests, the image build (with a < 4 MB size assert) and a serve
+smoke test (auth, UI, transcript hygiene, schedule CRUD).
 
-Static project site lives in [`docs/`](docs/index.html) (GitHub Pages-ready: serve the repo `docs/` folder).
+## Status
+
+`v0.4.1` — CLI contract, sync engine, web API, UI and scheduler are complete and verified
+against live systems (see the numbers above). Swapping a *production* imapsync deployment over
+is a deliberate choice: run iSMAIL beside it with `--dry` until the plans match, then cut over.
+
+## License
+
+AGPL-3.0-or-later. iSMAIL is an independent reimplementation, not a fork — no affiliation with
+Gilles Lamiral / imapsync; the compatibility spec was extracted from a legitimately installed
+copy under its own terms.

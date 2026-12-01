@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web API — iSMAIL</title>
+<meta name="description" content="iSMAIL HTTP API reference: sync runs, live transcripts, schedules CRUD, option-to-JSON mapping and authentication.">
+<link rel="stylesheet" href="docs.css">
+</head>
+<body>
+<main>
+  <h1>i<span class="m">SMAIL</span> <span style="font-size:1rem;color:var(--dim)">/ web API</span></h1>
+  <nav>
+    <a href="index.html">home</a>
+    <a href="quickstart.html">quickstart</a>
+    <a class="cur" href="api.html">API</a>
+    <a href="ui.html">UI &amp; scheduler</a>
+  </nav>
+
+  <p>The API surface <b>is</b> the CLI contract: option names in JSON are exactly the CLI flag
+  names without the leading dashes, validated against the same generated
+  <code>spec/flags.json</code> (325 spellings) the parser uses. There is no second schema to drift.</p>
+
+  <h2>Authentication</h2>
+  <p>If the server was started with <code>--apitoken</code>/<code>--apitokenfile</code>, every
+  request needs <code>Authorization: Bearer &lt;token&gt;</code> or it gets 401. Otherwise the API
+  is open to whatever can reach the bind address.</p>
+
+  <h2>Endpoints</h2>
+  <table>
+    <tr><th>method &amp; path</th><th>returns</th></tr>
+    <tr><td><code>GET /api/version</code></td><td><code>{"version":"0.4.1","contract":325}</code> — also handy as a healthcheck</td></tr>
+    <tr><td><code>POST /api/sync</code></td><td>starts a run, <code>202 {"run_id":N}</code>; 400 with a message for unknown options or missing credentials</td></tr>
+    <tr><td><code>GET /api/runs</code></td><td>run summaries: <code>{"id","dry","state","exit","started","source"}</code> — <code>state</code>: <code>running</code> → <code>done</code>; <code>source</code>: <code>api</code> or <code>sched:&lt;id&gt;</code></td></tr>
+    <tr><td><code>GET /api/runs/&lt;id&gt;/log</code></td><td>full transcript, <code>text/plain</code>, grows while the run is in progress; passwords never appear in it</td></tr>
+    <tr><td><code>GET /api/schedules</code></td><td>schedule list (see below)</td></tr>
+    <tr><td><code>POST /api/schedules</code></td><td>create → <code>201</code>; bad cron → 400</td></tr>
+    <tr><td><code>POST /api/schedules/&lt;id&gt;</code></td><td>partial update of <code>name</code> / <code>spec</code> / <code>options</code> / <code>enabled</code> → 200</td></tr>
+    <tr><td><code>DELETE /api/schedules/&lt;id&gt;</code></td><td><code>200</code>, or 404</td></tr>
+    <tr><td><code>GET /</code></td><td>embedded web UI</td></tr>
+  </table>
+
+  <h2>Option objects: CLI flags as JSON</h2>
+  <pre><code>{
+  "host1": "imap.gmail.com", "user1": "you@gmail.com", "password1": "app-pass",
+  "ssl1": true, "gmail1": true,
+  "host2": "mail.example.com", "user2": "you@example.com", "password2": "secret", "ssl2": true,
+  "port2": 993,
+  "exclude": ["[Gmail]", "Trash"],
+  "foldersizes": false,
+  "dry": true
+}</code></pre>
+  <ul>
+    <li><b>Flags</b> (boolean options): <code>true</code> → <code>--name</code>;
+    <code>false</code> → <code>--no&lt;name&gt;</code> when the contract defines that negation
+    (<code>"foldersizes": false</code> → <code>--nofoldersizes</code>), otherwise 400.</li>
+    <li><b>Array options</b> (<code>--exclude</code>, <code>--regextrans2</code>, …): a JSON array
+    of values, or a bare scalar for a single value.</li>
+    <li><b>Everything else</b> takes a string; numbers and booleans are stringified for you
+    (<code>"port2": 993</code> works).</li>
+    <li>Unknown keys are rejected: <code>400 unknown option: --bogusflag</code>.</li>
+  </ul>
+
+  <h2>Example session</h2>
+  <pre><code>curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"host1":"imap.example.com","user1":"a","password1":"x","ssl1":true,
+       "host2":"mail.example.com","user2":"b","password2":"y","ssl2":true,"dry":true}' \
+  https://ismail.example.com/api/sync
+<span class="c"># {"run_id":7}</span>
+
+curl -s -H "Authorization: Bearer $TOKEN" https://ismail.example.com/api/runs
+<span class="c"># [{"id":7,"dry":true,"state":"running","exit":null,"started":1764597000,"source":"api"}]</span>
+
+curl -s -H "Authorization: Bearer $TOKEN" https://ismail.example.com/api/runs/7/log | tail
+<span class="c"># ++++ Statistics ...  (same keys as imapsync's transcript)</span></code></pre>
+
+  <h2>Schedules</h2>
+  <p>A schedule is <code>{"id","name","spec","options","enabled","last_fire"}</code> where
+  <code>options</code> is exactly the <code>POST /api/sync</code> body. <code>spec</code> is a
+  classic 5-field cron expression (<code>minute hour day-of-month month day-of-week</code>)
+  evaluated in the server's <b>local time</b>: supports <code>*</code>, lists
+  (<code>1,15</code>), ranges (<code>1-5</code>) and steps (<code>*&#8203;/6</code>), with
+  day-of-week 0–7 where both 0 and 7 are Sunday. The scheduler ticks every 10 s and fires each
+  schedule at most once per matching minute. Schedules persist to the
+  <code>--schedulefile</code> (atomic write after every change); their transcripts show up as
+  ordinary runs with <code>source: "sched:&lt;id&gt;</code>.</p>
+  <pre><code>curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"nightly","spec":"30 2 * * *","options":{ …same body as /api/sync… }}' \
+  https://ismail.example.com/api/schedules
+<span class="c"># 201 {"id":1,"name":"nightly","spec":"30 2 * * *", … }</span></code></pre>
+
+  <div class="note"><b>One sync at a time.</b> Runs (API and scheduled alike) share a global lock
+  and queue behind each other — the same safety model as a shell loop, so two mailboxes never
+  fight over the same accounts. Runs and transcripts live in memory and are cleared by a restart;
+  schedules are not.</div>
+
+  <footer>AGPL-3.0-or-later · no affiliation with Gilles Lamiral / imapsync ·
+  <a href="https://github.com/handtrixx/iSMAIL">source</a></footer>
+</main>
+</body>
+</html>
