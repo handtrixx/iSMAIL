@@ -1,0 +1,104 @@
+name: CI
+
+# Gitea Actions pipeline (runs on the self-hosted dind runner, see kb gitea-instance).
+# The canonical repo is Gitea homelab/ismail; the push mirror feeds GitHub, which
+# has no workflows of its own - CI runs exactly once.
+# Pattern borrowed from homelab/rustysqueezer: cargo and docker run through the
+# job's docker CLI against the runner daemon; pinned toolchain image, no :latest.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    # Sync logic is covered here (mock IMAP server tests); the HTTP surface is
+    # smoke-tested against the real image in the image-and-ui job.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: clippy + cargo test (rust:1.99.1-slim-bookworm)
+        run: docker run --rm -v "$PWD:/src" -w /src rust:1.99.1-slim-bookworm
+          sh -c 'cargo clippy --all-targets -- -D warnings && cargo test'
+
+  image-and-ui:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t ismail-ci .
+      - name: Report image size
+        run: docker image inspect -f 'image size: {{.Size}} bytes' ismail-ci
+      - name: Serve smoke test (UI + API + transcript hygiene)
+        run: |
+          set -e
+          # dind gotcha: published ports are not reachable from the job; join the
+          # network of the *running job container* instead (kb gitea-instance).
+          job=$(docker ps -q --filter "name=JOB-image-and-ui" | head -1)
+          [ -n "$job" ] || { echo "job container not found"; exit 1; }
+          net=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$job" | awk '{print $1}')
+          [ -n "$net" ] || { echo "job network not found"; exit 1; }
+          echo "job network: $net"
+          docker rm -f ismail-smoke >/dev/null 2>&1 || true
+          # scratch image + USER 65534: schedules.json needs a writable mount
+          mkdir -p /tmp/ismail-sched && chmod 777 /tmp/ismail-sched
+          docker run -d --name ismail-smoke --network "$net" \
+            -v /tmp/ismail-sched:/sched ismail-ci \
+            --serve --listen 0.0.0.0:8120 --apitoken citest-token \
+            --schedulefile /sched/schedules.json
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS -m 3 -H "Authorization: Bearer citest-token" \
+                 http://ismail-smoke:8120/api/version >/dev/null; then echo "API up after ${i}s"; break; fi
+            sleep 1
+          done
+
+          # auth: 401 without token, 200 with
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://ismail-smoke:8120/api/version)
+          [ "$code" = 401 ] || { echo "expected 401, got $code"; exit 1; }
+          v=$(curl -fsS -H "Authorization: Bearer citest-token" http://ismail-smoke:8120/api/version)
+          echo "$v" | grep -q '"version":"0.4.0"' || { echo "unexpected version body: $v"; exit 1; }
+
+          # UI is served at /
+          curl -fsS -H "Authorization: Bearer citest-token" http://ismail-smoke:8120/ \
+            | grep -q '<title>iSMAIL - operations</title>' || { echo "UI not served at /"; exit 1; }
+
+          # 404 for unknown API paths
+          code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer citest-token" \
+            http://ismail-smoke:8120/api/nope)
+          [ "$code" = 404 ] || { echo "expected 404, got $code"; exit 1; }
+
+          # dry sync through the API against a dead port (connection must fail)
+          CANARY="CIPW-$GITHUB_RUN_ID-canarypw"
+          rid=$(curl -fsS -X POST -H "Authorization: Bearer citest-token" \
+            -d "{\"host1\":\"127.0.0.1\",\"port1\":\"1\",\"user1\":\"u1\",\"password1\":\"$CANARY\",\"host2\":\"127.0.0.1\",\"port2\":\"1\",\"user2\":\"u2\",\"password2\":\"$CANARY\",\"dry\":true}" \
+            http://ismail-smoke:8120/api/sync | grep -o '"run_id":[0-9]*' | cut -d: -f2)
+          [ -n "$rid" ] || { echo "no run_id returned"; exit 1; }
+          for i in $(seq 1 15); do
+            st=$(curl -fsS -H "Authorization: Bearer citest-token" http://ismail-smoke:8120/api/runs \
+              | grep -o "{\"id\":$rid,[^}]*}")
+            echo "$st" | grep -q '"state":"done"' && break
+            sleep 2
+          done
+          echo "$st" | grep -q '"exit":1' || { echo "run did not exit 1 as expected: $st"; exit 1; }
+
+          # transcript exists, and never leaks the passwords
+          log=$(curl -fsS -H "Authorization: Bearer citest-token" "http://ismail-smoke:8120/api/runs/$rid/log")
+          [ -n "$log" ] || { echo "run transcript is empty"; exit 1; }
+          if echo "$log" | grep -q "$CANARY"; then echo "PASSWORD LEAK in transcript"; exit 1; fi
+
+          # schedules CRUD over HTTP
+          curl -fsS -X POST -H "Authorization: Bearer citest-token" \
+            -d '{"name":"ci-nightly","spec":"30 2 * * *","options":{"host1":"a","dry":true}}' \
+            http://ismail-smoke:8120/api/schedules | grep -q 'ci-nightly' || { echo "schedule create failed"; exit 1; }
+          curl -fsS -X POST -H "Authorization: Bearer citest-token" \
+            -d '{"enabled":false}' http://ismail-smoke:8120/api/schedules/1 \
+            | grep -q '"enabled":false' || { echo "schedule disable failed"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -H "Authorization: Bearer citest-token" \
+            http://ismail-smoke:8120/api/schedules/1)
+          [ "$code" = 200 ] || { echo "schedule delete returned $code"; exit 1; }
+
+          docker rm -f ismail-smoke >/dev/null
+          echo "serve smoke test OK"
