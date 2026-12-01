@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: clippy + cargo test (rust:1.99.1-slim-bookworm)
         run: docker run --rm -v "$PWD:/src" -w /src rust:1.99.1-slim-bookworm
-          sh -c 'cargo clippy --all-targets -- -D warnings && cargo test'
+          sh -c 'rustup component add clippy && cargo clippy --all-targets -- -D warnings && cargo test'
 
   image-and-ui:
     needs: test
