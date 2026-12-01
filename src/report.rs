@@ -5,6 +5,7 @@
 use crate::sync::Config;
 use std::fmt::Write;
 
+#[derive(Debug)]
 pub struct Stats {
     pub folders_total: usize,
     pub folders_synced: usize,

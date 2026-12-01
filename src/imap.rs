@@ -223,6 +223,11 @@ impl Imap {
     /// (flags, name) for every selectable folder (\Noselect containers dropped).
     pub fn list(&mut self) -> std::io::Result<Vec<(Vec<String>, String)>> {
         let r = self.command(r#"LIST "" *"#)?;
+        // hard error on NO/BAD (same class as the SEARCH fix below): a failed
+        // LIST must never look like "this account has no folders".
+        if r.status != "OK" {
+            return Err(std::io::Error::other(format!("LIST failed: {}", r.status_text)));
+        }
         let mut out = Vec::new();
         for l in r.lines {
             if let Some(rest) = l.strip_prefix("* LIST ") {
@@ -246,6 +251,12 @@ impl Imap {
 
     pub fn uid_search_all(&mut self) -> std::io::Result<Vec<u64>> {
         let r = self.command("UID SEARCH 1:*")?;
+        // imapsync bug #561: a NO/BAD SEARCH (rate-limit, transient server error)
+        // must NEVER be treated as an empty mailbox - silent message skipping.
+        // Hard error -> exit 1, retry later.
+        if r.status != "OK" {
+            return Err(std::io::Error::other(format!("UID SEARCH failed: {}", r.status_text)));
+        }
         let mut out = Vec::new();
         if let Some(line) = r.lines.iter().find(|l| l.starts_with("* SEARCH")) {
             out = line
@@ -279,6 +290,9 @@ impl Imap {
 
     pub fn uid_fetch_body(&mut self, uid: u64) -> std::io::Result<Vec<u8>> {
         let r = self.command(&format!("UID FETCH {uid} (BODY.PEEK[])"))?;
+        if r.status != "OK" {
+            return Err(std::io::Error::other(format!("UID FETCH {uid} body: {}", r.status)));
+        }
         r.literal.ok_or_else(|| std::io::Error::other("no body literal"))
     }
 
@@ -333,15 +347,25 @@ impl Imap {
     }
 
     pub fn uid_store(&mut self, uid: u64, op: &str, flags: &[String]) -> std::io::Result<()> {
-        let _ = self.command(&format!(
+        let r = self.command(&format!(
             "UID STORE {uid} {op} ({})",
             flags.join(" ")
         ))?;
+        // the --delete1 path runs through STORE+EXPUNGE: a refused flag write must
+        // not let a transcript claim a source message was deleted when it was not.
+        if r.status != "OK" {
+            return Err(std::io::Error::other(format!(
+                "UID STORE {uid}: {}", r.status_text
+            )));
+        }
         Ok(())
     }
 
     pub fn expunge(&mut self) -> std::io::Result<()> {
-        let _ = self.command("EXPUNGE")?;
+        let r = self.command("EXPUNGE")?;
+        if r.status != "OK" {
+            return Err(std::io::Error::other(format!("EXPUNGE: {}", r.status_text)));
+        }
         Ok(())
     }
 

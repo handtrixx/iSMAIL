@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 const MSG: &str = "From: a@x\r\nSubject: t\r\n\r\nhello\r\n";
 
-fn handle_conn(sock: TcpStream, appended: Arc<AtomicUsize>, is_dst: bool) -> std::io::Result<()> {
+fn handle_conn(sock: TcpStream, appended: Arc<AtomicUsize>, is_dst: bool, fail: Option<&str>) -> std::io::Result<()> {
     let mut reader = BufReader::new(sock.try_clone()?);
     let mut w = sock;
     w.write_all(b"* OK IMAP4rev1 mock\r\n")?;
@@ -22,6 +22,13 @@ fn handle_conn(sock: TcpStream, appended: Arc<AtomicUsize>, is_dst: bool) -> std
         }
         let Some(tag) = line.split_whitespace().next().map(str::to_string) else { continue };
         let up = line.to_uppercase();
+        // failure injection: answer NO to the named command (server error simulation)
+        if let Some(f) = fail {
+            if up.contains(f) {
+                w.write_all(format!("{tag} NO simulated server failure\r\n").as_bytes())?;
+                continue;
+            }
+        }
         if up.contains("CAPABILITY") {
             w.write_all(b"* CAPABILITY IMAP4rev1 STARTTLS LITERAL+\r\n")?;
             w.write_all(format!("{tag} OK\r\n").as_bytes())?;
@@ -81,6 +88,11 @@ fn handle_conn(sock: TcpStream, appended: Arc<AtomicUsize>, is_dst: bool) -> std
 }
 
 fn spawn_mock() -> (u16, Arc<AtomicUsize>) {
+    spawn_mock_with(None)
+}
+
+/// `fail`: command substring that the SOURCE connection answers with NO.
+fn spawn_mock_with(fail: Option<&'static str>) -> (u16, Arc<AtomicUsize>) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     let appended = Arc::new(AtomicUsize::new(0));
@@ -89,8 +101,9 @@ fn spawn_mock() -> (u16, Arc<AtomicUsize>) {
         for i in 0..2u8 {
             if let Ok((s, _)) = l.accept() {
                 let a2 = a.clone();
+                let f = if i == 0 { fail } else { None };
                 std::thread::spawn(move || {
-                    let _ = handle_conn(s, a2, i == 1);
+                    let _ = handle_conn(s, a2, i == 1, f);
                 });
             }
         }
@@ -226,4 +239,34 @@ fn gmail_preset_expands() {
 fn message_id_extraction() {
     let h = b"Message-ID: <ABC@Example>\r\nDate: x\r\n";
     assert_eq!(message_id(h).as_deref(), Some("<abc@example>"));
+}
+
+#[test]
+fn search_no_is_a_hard_error_not_an_empty_mailbox() {
+    // imapsync bug #561 class: server NO on SEARCH must never look like "nothing to sync".
+    let (port, appended) = spawn_mock_with(Some("UID SEARCH"));
+    let mut out = String::new();
+    let r = run(&cfg(port), &mut out);
+    assert!(r.is_err(), "NO on UID SEARCH must abort the sync, got Ok: {out}");
+    assert_eq!(appended.load(Ordering::SeqCst), 0, "nothing may be copied past a failed SEARCH");
+    assert!(format!("{:?}", r.unwrap_err()).contains("UID SEARCH failed"));
+}
+
+#[test]
+fn list_no_is_a_hard_error() {
+    let (port, _a) = spawn_mock_with(Some("LIST"));
+    let mut out = String::new();
+    assert!(run(&cfg(port), &mut out).is_err(), "NO on LIST must not look like an empty account");
+}
+
+#[test]
+fn delete1_store_refusal_is_a_hard_error() {
+    // the transcript must never claim a source deletion that the server refused
+    let (port, _a) = spawn_mock_with(Some("UID STORE"));
+    let mut c = cfg(port);
+    c.delete1 = true;
+    let mut out = String::new();
+    let r = run(&c, &mut out);
+    assert!(r.is_err(), "refused UID STORE in the delete1 path must abort");
+    assert!(format!("{:?}", r.unwrap_err()).contains("UID STORE"));
 }
