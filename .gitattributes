@@ -1,0 +1,3 @@
+# Vendored reference copies of imapsync (the original Perl tool), kept as the
+# parity spec for the Rust rewrite - excluded from GitHub language stats.
+spec/*.pl linguist-vendored
