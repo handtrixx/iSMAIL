@@ -2,6 +2,7 @@
 //! Phases: CLI contract (done), engine core (this), XOAUTH2+presets, parity.
 //! See tracker homelab/tracker#100.
 
+mod api;
 mod imap;
 mod options;
 mod report;
@@ -15,6 +16,25 @@ const EXIT_CONFIG: i32 = 101; // imapsync 2.326: missing credentials -> 101 (ver
 
 fn main() {
     let raw: Vec<String> = std::env::args().skip(1).collect();
+
+    // iSMAIL extensions (imapsync would exit 64 on these - they are consumed
+    // here before the CLI contract parser ever sees them):
+    //   --serve [--listen 127.0.0.1:8120] [--apitoken T | --apitokenfile F]
+    if raw.iter().any(|a| a == "--serve") {
+        let get = |flag: &str| raw.iter().position(|a| a == flag).and_then(|i| raw.get(i + 1)).cloned();
+        let listen = get("--listen").unwrap_or_else(|| "127.0.0.1:8120".into());
+        let token = get("--apitoken").or_else(|| {
+            get("--apitokenfile").and_then(|f| std::fs::read_to_string(f).ok())
+                .map(|s| s.trim().to_string())
+        });
+        match api::serve(&listen, token) {
+            Ok(()) => std::process::exit(0),
+            Err(e) => {
+                eprintln!("iSMAIL: serve failed: {e}");
+                std::process::exit(EXIT_CONFIG);
+            }
+        }
+    }
 
     if raw.iter().any(|a| a == "--version" || a == "--modulesversion") {
         println!("iSMAIL {VERSION} (CLI contract: {} imapsync 2.326 spellings)", options::contract().len());

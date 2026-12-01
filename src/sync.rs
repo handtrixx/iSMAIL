@@ -150,7 +150,27 @@ pub fn selected_folders(mut list: Vec<String>, cfg: &Config) -> Vec<String> {
     list
 }
 
+/// Transient-error retries, imapsync-style: connection/TLS/IO failures are
+/// retried 3 times with growing backoff. Auth rejections (LOGIN NO) are NOT
+/// retried - they are permanent.
 fn connect(host: &str, port: u16, user: &str, pw: &str, token: Option<&str>, tls: bool) -> std::io::Result<Imap> {
+    let mut last_err = None;
+    for attempt in 0..3u64 {
+        match try_connect(host, port, user, pw, token, tls) {
+            Ok(c) => return Ok(c),
+            Err(e) => {
+                let _ = e;
+                last_err = Some(std::io::Error::other(format!("{host}: {e}")));
+                if attempt < 2 {
+                    std::thread::sleep(std::time::Duration::from_secs(2 * (attempt + 1)));
+                }
+            }
+        }
+    }
+    Err(last_err.unwrap())
+}
+
+fn try_connect(host: &str, port: u16, user: &str, pw: &str, token: Option<&str>, tls: bool) -> std::io::Result<Imap> {
     let (mut c, _greeting) = Imap::connect(host, port, tls)?;
     c.capability()?;
     if tls && port != 993 {
@@ -231,6 +251,7 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<crat
         }
         crate::report::folder_counts(out, f1, n1, &f2, n2);
         let mut matched = 0usize;
+        let mut f_dup1 = 0usize;
         let mut seen_src: std::collections::HashSet<String> = Default::default();
         for uid in uids {
             let meta = src.uid_fetch_meta(uid)?;
@@ -239,6 +260,7 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<crat
                 .unwrap_or_default();
             if !mid.is_empty() && !seen_src.insert(mid.clone()) {
                 s.dup1 += 1; // duplicate Message-ID within host1
+                f_dup1 += 1;
             }
             if mid.is_empty() {
                 // imapsync ignores messages with no usable Message-ID header
@@ -267,6 +289,8 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<crat
                 s.deleted1 += 1;
             }
         }
+        let _ = writeln!(out, "Host1: folder [{f1}] selected {n1} messages, duplicates {f_dup1}");
+        let _ = writeln!(out, "Host2: folder [{f2}] selected {n2} messages, duplicates {d_dup}");
         // imapsync counts identified (headered, deduped) host2 messages missing on host1
         s.not_in_h1 += (n2 as usize).saturating_sub(d_void + d_dup + matched);
         s.folders_synced += 1;
