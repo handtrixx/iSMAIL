@@ -3,7 +3,7 @@
 # Build on the homelab host (no docker socket in the sandbox):
 #   docker build -t ismail:0.4.0 .
 
-FROM rust:1.83.0-slim-book AS build
+FROM rust:1.99.1-slim-bookworm AS build
 RUN apt-get update \
  && apt-get install -y --no-install-recommends musl-tools \
  && rm -rf /var/lib/apt/lists/* \
