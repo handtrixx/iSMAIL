@@ -211,12 +211,16 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<crat
         // would do - this is what we diff against Perl imapsync --dry output)
         let mut dest_msgids: std::collections::HashSet<String> = Default::default();
         let mut n2 = 0u64;
+        let mut d_void = 0usize;
+        let mut d_dup = 0usize;
         if known2.contains(&f2) {
             n2 = dst.select(&f2)?;
             let (set, voids, dups) = header_index(&mut dst)?;
             dest_msgids = set;
             s.void2 += voids;
             s.dup2 += dups;
+            d_void = voids;
+            d_dup = dups;
         } else {
             let _ = writeln!(out, "Host2: folder [{f2}] doesn't exist, will be created{}",
                 if cfg.dry { " (not really since --dry mode)" } else { "" });
@@ -263,7 +267,8 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<crat
                 s.deleted1 += 1;
             }
         }
-        s.not_in_h1 += n2 as usize - matched.min(n2 as usize);
+        // imapsync counts identified (headered, deduped) host2 messages missing on host1
+        s.not_in_h1 += (n2 as usize).saturating_sub(d_void + d_dup + matched);
         s.folders_synced += 1;
     }
     src.logout()?;
