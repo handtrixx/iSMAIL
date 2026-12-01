@@ -58,10 +58,8 @@ fn main() {
     while let Some(a) = it.next() {
         let path: Option<String> = if a == "--optionsfile" {
             it.next()
-        } else if let Some(rest) = a.strip_prefix("--optionsfile=") {
-            Some(rest.to_string())
         } else {
-            None
+            a.strip_prefix("--optionsfile=").map(|s| s.to_string())
         };
         if let Some(path) = path {
             match std::fs::read_to_string(&path) {

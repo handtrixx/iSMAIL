@@ -13,7 +13,7 @@
 use crate::{options, sched, sync, VERSION};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
@@ -135,12 +135,12 @@ fn start_run(st: &State, spec: &serde_json::Value, source: &str) -> Result<u64, 
     Ok(id)
 }
 
-fn respond(stream: &mut TcpStream, status: &str, ctype: &str, body: &str) {
-    let _ = write!(
+fn respond(stream: &mut TcpStream, status: &str, ctype: &str, body: &str) -> std::io::Result<()> {
+    write!(
         stream,
         "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
-    );
+    )
 }
 
 fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
@@ -178,44 +178,44 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
             .and_then(|a| a.strip_prefix("Bearer "))
             .unwrap_or("");
         if given != tok {
-            return Ok(respond(&mut stream, "401 Unauthorized", "text/plain", "bad or missing bearer token\n"));
+            return respond(&mut stream, "401 Unauthorized", "text/plain", "bad or missing bearer token\n");
         }
     }
 
     match (method.as_str(), path.as_str()) {
         ("GET", "/api/version") => {
             let b = format!("{{\"version\":\"{VERSION}\",\"contract\":{}}}", options::contract().len());
-            Ok(respond(&mut stream, "200 OK", "application/json", &b))
+            respond(&mut stream, "200 OK", "application/json", &b)
         }
         ("POST", "/api/sync") => {
             let spec: serde_json::Value = match serde_json::from_str(&body) {
                 Ok(v) => v,
-                Err(e) => return Ok(respond(&mut stream, "400 Bad Request", "text/plain", &format!("invalid JSON: {e}\n"))),
+                Err(e) => return respond(&mut stream, "400 Bad Request", "text/plain", &format!("invalid JSON: {e}\n")),
             };
             match start_run(st, &spec, "api") {
-                Ok(id) => Ok(respond(&mut stream, "202 Accepted", "application/json", &format!("{{\"run_id\":{id}}}"))),
-                Err((code, msg)) => Ok(respond(&mut stream, code, "text/plain", &msg)),
+                Ok(id) => respond(&mut stream, "202 Accepted", "application/json", &format!("{{\"run_id\":{id}}}")),
+                Err((code, msg)) => respond(&mut stream, code, "text/plain", &msg),
             }
         }
         ("GET", "/api/schedules") => {
             let list: Vec<String> = st.schedules.lock().unwrap().values()
                 .map(|s| s.to_json().to_string()).collect();
-            Ok(respond(&mut stream, "200 OK", "application/json", &format!("[{}]", list.join(","))))
+            respond(&mut stream, "200 OK", "application/json", &format!("[{}]", list.join(",")))
         }
         ("POST", "/api/schedules") => {
             let v: serde_json::Value = match serde_json::from_str(&body) {
                 Ok(v) => v,
-                Err(e) => return Ok(respond(&mut stream, "400 Bad Request", "text/plain", &format!("invalid JSON: {e}\n"))),
+                Err(e) => return respond(&mut stream, "400 Bad Request", "text/plain", &format!("invalid JSON: {e}\n")),
             };
             match sched::Schedule::from_json(&v) {
-                Err(e) => Ok(respond(&mut stream, "400 Bad Request", "text/plain", &e)),
+                Err(e) => respond(&mut stream, "400 Bad Request", "text/plain", &e),
                 Ok(mut s) => {
                     let id = { let mut n = st.next_sched.lock().unwrap(); *n += 1; *n };
                     s.id = id;
                     if s.name.is_empty() { s.name = format!("schedule {id}"); }
                     st.schedules.lock().unwrap().insert(id, s.clone());
                     persist(st);
-                    Ok(respond(&mut stream, "201 Created", "application/json", &s.to_json().to_string()))
+                    respond(&mut stream, "201 Created", "application/json", &s.to_json().to_string())
                 }
             }
         }
@@ -223,11 +223,11 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
             let id = p["/api/schedules/".len()..].parse().unwrap();
             let v: serde_json::Value = match serde_json::from_str(&body) {
                 Ok(v) => v,
-                Err(e) => return Ok(respond(&mut stream, "400 Bad Request", "text/plain", &format!("invalid JSON: {e}\n"))),
+                Err(e) => return respond(&mut stream, "400 Bad Request", "text/plain", &format!("invalid JSON: {e}\n")),
             };
             let mut guard = st.schedules.lock().unwrap();
             match guard.get_mut(&id) {
-                None => Ok(respond(&mut stream, "404 Not Found", "text/plain", "no such schedule\n")),
+                None => respond(&mut stream, "404 Not Found", "text/plain", "no such schedule\n"),
                 Some(s) => {
                     let mut next = s.clone();
                     if let Some(n) = v.get("name").and_then(Value::as_str) { next.name = n.to_string(); }
@@ -235,12 +235,12 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
                     if let Some(o) = v.get("options") { next.options = o.clone(); }
                     if let Some(e) = v.get("enabled").and_then(Value::as_bool) { next.enabled = e; }
                     if sched::Cron::parse(&next.spec).is_err() {
-                        return Ok(respond(&mut stream, "400 Bad Request", "text/plain", "bad cron spec"));
+                        return respond(&mut stream, "400 Bad Request", "text/plain", "bad cron spec");
                     }
                     *s = next.clone();
                     drop(guard);
                     persist(st);
-                    Ok(respond(&mut stream, "200 OK", "application/json", &next.to_json().to_string()))
+                    respond(&mut stream, "200 OK", "application/json", &next.to_json().to_string())
                 }
             }
         }
@@ -248,12 +248,12 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
             let id = p["/api/schedules/".len()..].parse().unwrap();
             let removed = st.schedules.lock().unwrap().remove(&id).is_some();
             if removed { persist(st); }
-            Ok(respond(&mut stream, if removed { "200 OK" } else { "404 Not Found" },
-                "application/json", if removed { "{}" } else { "\"no such schedule\"" }))
+            respond(&mut stream, if removed { "200 OK" } else { "404 Not Found" },
+                "application/json", if removed { "{}" } else { "\"no such schedule\"" })
         }
         ("GET", "/") | ("GET", "/index.html") => {
-            Ok(respond(&mut stream, "200 OK", "text/html; charset=utf-8",
-                include_str!("../static/ui.html")))
+            respond(&mut stream, "200 OK", "text/html; charset=utf-8",
+                include_str!("../static/ui.html"))
         }
         ("GET", "/api/runs") => {
             let runs = st.runs.lock().unwrap();
@@ -262,20 +262,20 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
                     r.meta.id, r.meta.dry, r.meta.state,
                     r.meta.exit.map_or("null".into(), |e| e.to_string()), r.meta.started, r.meta.source)
             }).collect();
-            Ok(respond(&mut stream, "200 OK", "application/json", &format!("[{}]", items.join(","))))
+            respond(&mut stream, "200 OK", "application/json", &format!("[{}]", items.join(",")))
         }
         ("GET", p) if p.starts_with("/api/runs/") && p.ends_with("/log") => {
             let id: u64 = match p["/api/runs/".len()..p.len() - 4].parse() {
                 Ok(i) => i,
-                Err(_) => return Ok(respond(&mut stream, "404 Not Found", "text/plain", "no such run\n")),
+                Err(_) => return respond(&mut stream, "404 Not Found", "text/plain", "no such run\n"),
             };
             let runs = st.runs.lock().unwrap();
             match runs.get(&id) {
-                Some(r) => Ok(respond(&mut stream, "200 OK", "text/plain; charset=utf-8", &r.log)),
-                None => Ok(respond(&mut stream, "404 Not Found", "text/plain", "no such run\n")),
+                Some(r) => respond(&mut stream, "200 OK", "text/plain; charset=utf-8", &r.log),
+                None => respond(&mut stream, "404 Not Found", "text/plain", "no such run\n"),
             }
         }
-        _ => Ok(respond(&mut stream, "404 Not Found", "text/plain", "not found\n")),
+        _ => respond(&mut stream, "404 Not Found", "text/plain", "not found\n"),
     }
 }
 
@@ -374,6 +374,7 @@ pub fn serve_on(listener: TcpListener, token: Option<String>, sched_file: &str) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
 
     #[test]
     fn spec_tokens_roundtrip() {

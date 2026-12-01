@@ -41,7 +41,10 @@ pub fn contract() -> HashMap<String, FlagSpec> {
 #[derive(Debug)]
 pub enum ParseError {
     UnknownOption(String),
+    // payloads carry the offending flag for error reporting (shown via Debug)
+    #[allow(dead_code)]
     NeedsValue(String),
+    #[allow(dead_code)]
     BadValue(String, String),
 }
 
@@ -216,7 +219,7 @@ mod tests {
         ]))
         .expect("prod line must parse");
         assert_eq!(p.values["host1"], "imap.gmail.com");
-        assert_eq!(*p.flags.get("foldersizes").unwrap(), false);
+        assert!(!*p.flags.get("foldersizes").unwrap());
         assert!(p.flags.get("delete1").copied().unwrap_or(false));
         assert!(missing_credentials(&p).is_empty());
     }

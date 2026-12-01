@@ -258,7 +258,7 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<crat
         for uid in uids {
             let meta = src.uid_fetch_meta(uid)?;
             let mid = meta.header.as_deref()
-                .and_then(|h| message_id(h))
+                .and_then(message_id)
                 .unwrap_or_default();
             if mid.is_empty() {
                 // imapsync (source line ~2792): "no wanted headers so we ignore

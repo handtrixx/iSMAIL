@@ -26,10 +26,14 @@ pub struct Imap {
 }
 
 pub struct FetchItem {
+    // full FETCH parse surface: the sync loop uses flags/date/size/header today,
+    // uid and body stay populated for the transcript and future phases
+    #[allow(dead_code)]
     pub uid: u64,
     pub flags: Vec<String>,
     pub internaldate: String,
     pub size: u64,
+    #[allow(dead_code)]
     pub body: Option<Vec<u8>>,
     pub header: Option<Vec<u8>>,
 }
@@ -114,6 +118,7 @@ impl Imap {
     }
 
     /// send pre-built literal command bytes (APPEND), then collect tagged reply
+    #[allow(dead_code)] // client surface retained for future phases
     pub fn command_raw(&mut self, bytes: &[u8]) -> std::io::Result<Reply> {
         if std::env::var_os("ISMAIL_DEBUG").is_some() {
             let head: String = bytes.iter().take(60).map(|b| *b as char).collect();
@@ -234,6 +239,7 @@ impl Imap {
         Ok(out)
     }
 
+    #[allow(dead_code)] // client surface retained for future phases
     pub fn list_all(&mut self) -> std::io::Result<Vec<String>> {
         Ok(self.list()?.into_iter().map(|(_, n)| n).collect())
     }
