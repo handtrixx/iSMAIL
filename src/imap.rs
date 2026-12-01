@@ -98,17 +98,38 @@ impl Imap {
     pub fn command(&mut self, cmd: &str) -> std::io::Result<Reply> {
         self.tag += 1;
         let tag = format!("a{}", self.tag);
+        if std::env::var_os("ISMAIL_DEBUG").is_some() {
+            eprintln!("[{tag}>] {}", redact_secrets(cmd));
+        }
         self.stream.write_all(format!("{tag} {cmd}\r\n").as_bytes())?;
         self.stream.flush()?;
-        self.collect(tag)
+        let r = self.collect(tag.clone());
+        if std::env::var_os("ISMAIL_DEBUG").is_some() {
+            match &r {
+                Ok(rep) => eprintln!("[{tag}<] {} ({} lines)", rep.status, rep.lines.len()),
+                Err(e) => eprintln!("[{tag}!!] {e}"),
+            }
+        }
+        r
     }
 
     /// send pre-built literal command bytes (APPEND), then collect tagged reply
     pub fn command_raw(&mut self, bytes: &[u8]) -> std::io::Result<Reply> {
+        if std::env::var_os("ISMAIL_DEBUG").is_some() {
+            let head: String = bytes.iter().take(60).map(|b| *b as char).collect();
+            eprintln!("[raw>] {head}...");
+        }
         self.stream.write_all(bytes)?;
         self.stream.flush()?;
         let tag = format!("a{}", self.tag);
-        self.collect(tag)
+        let r = self.collect(tag.clone());
+        if std::env::var_os("ISMAIL_DEBUG").is_some() {
+            match &r {
+                Ok(rep) => eprintln!("[{tag}<] {} ({} lines)", rep.status, rep.lines.len()),
+                Err(e) => eprintln!("[{tag}!!] {e}"),
+            }
+        }
+        r
     }
 
     fn collect(&mut self, tag: String) -> std::io::Result<Reply> {
@@ -275,10 +296,25 @@ impl Imap {
         } else {
             format!(" \"{internaldate}\"")
         };
-        let mut cmd = format!("{tag} APPEND {}{fl}{dt} {{{}}}\r\n", quoted(mbox), msg.len());
-        cmd.push_str(std::str::from_utf8(msg).map_err(std::io::Error::other)?);
-        cmd.push_str("\r\n");
-        let r = self.command_raw(cmd.as_bytes())?;
+        let cmd = format!("{tag} APPEND {}{fl}{dt} {{{}}}\r\n", quoted(mbox), msg.len());
+        self.stream.write_all(cmd.as_bytes())?;
+        self.stream.flush()?;
+        // Wait for the continuation request before sending the literal. Stalwart
+        // (verified 2026-12-01) prints "+ Ready for N bytes" but then never
+        // consumes a pipelined literal - the tagged reply never arrives (EAGAIN).
+        loop {
+            let line = self.read_line()?;
+            if line.starts_with('+') {
+                break;
+            }
+            if line.starts_with(&tag) {
+                return Err(std::io::Error::other(format!("APPEND rejected early: {line}")));
+            }
+        }
+        self.stream.write_all(msg)?;
+        self.stream.write_all(b"\r\n")?;
+        self.stream.flush()?;
+        let r = self.collect(tag.clone())?;
         if r.status != "OK" {
             return Err(std::io::Error::other(format!("APPEND {}: {}", mbox, r.status)));
         }
@@ -306,6 +342,15 @@ impl Imap {
     pub fn logout(&mut self) -> std::io::Result<()> {
         let _ = self.command("LOGOUT");
         Ok(())
+    }
+}
+
+/// Mask credential-bearing arguments in the ISMAIL_DEBUG command trace.
+fn redact_secrets(cmd: &str) -> String {
+    if cmd.starts_with("LOGIN") || cmd.starts_with("AUTHENTICATE") {
+        format!("{} ***", cmd.split_whitespace().next().unwrap_or(""))
+    } else {
+        cmd.to_string()
     }
 }
 

@@ -15,7 +15,6 @@ fn handle_conn(sock: TcpStream, appended: Arc<AtomicUsize>, is_dst: bool) -> std
     let mut reader = BufReader::new(sock.try_clone()?);
     let mut w = sock;
     w.write_all(b"* OK IMAP4rev1 mock\r\n")?;
-    let mid = if is_dst { "<d1@x>" } else { "<m1@x>" };
     loop {
         let mut line = String::new();
         if reader.read_line(&mut line)? == 0 {
@@ -38,9 +37,11 @@ fn handle_conn(sock: TcpStream, appended: Arc<AtomicUsize>, is_dst: bool) -> std
             w.write_all(b"* SEARCH 11 12\r\n")?;
             w.write_all(format!("{tag} OK\r\n").as_bytes())?;
         } else if up.contains("FETCH") && up.contains("HEADER.FIELDS") {
-            let hdr = format!("Message-ID: {mid}\r\n\r\n");
+            // answer per requested UID so source messages have distinct ids
+            let uid = line.split_whitespace().nth(3).unwrap_or("11");
+            let hdr = format!("Message-ID: <{}{uid}@x>\r\n\r\n", if is_dst { 'd' } else { 'm' });
             w.write_all(format!(
-                "* 1 FETCH (UID 11 FLAGS (\\Seen) INTERNALDATE \"01-Dec-2026 10:00:00 +0100\" RFC822.SIZE {} BODY[HEADER.FIELDS (MESSAGE-ID)] {{{}}}\r\n",
+                "* 1 FETCH (UID {uid} FLAGS (\\Seen) INTERNALDATE \"01-Dec-2026 10:00:00 +0100\" RFC822.SIZE {} BODY[HEADER.FIELDS (MESSAGE-ID)] {{{}}}\r\n",
                 MSG.len(), hdr.len()
             ).as_bytes())?;
             w.write_all(hdr.as_bytes())?;
@@ -59,6 +60,10 @@ fn handle_conn(sock: TcpStream, appended: Arc<AtomicUsize>, is_dst: bool) -> std
                 .trim_end_matches('}')
                 .parse()
                 .unwrap();
+            // real servers (Stalwart verified 2026-12-01) demand the continuation
+            // before they consume the literal
+            w.write_all(b"+ Ready for 1 bytes\r\n")?;
+            w.flush()?;
             let mut buf = vec![0u8; n + 2];
             reader.read_exact(&mut buf)?;
             appended.fetch_add(1, Ordering::SeqCst);
@@ -98,7 +103,7 @@ fn cfg(port: u16) -> Config {
         h1: "127.0.0.1".into(), p1: port, u1: "u".into(), pw1: "p".into(), tls1: false,
         h2: "127.0.0.1".into(), p2: port, u2: "u".into(), pw2: "p".into(), tls2: false,
         tok1: None, tok2: None,
-        dry: false, delete1: false,
+        dry: false, delete1: false, sync_duplicates: false,
         folders_only: vec![], include: vec![], exclude: vec![],
         f1f2: vec![], regextrans2: vec![],
     }

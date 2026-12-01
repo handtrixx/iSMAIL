@@ -10,6 +10,7 @@ pub struct Config {
     pub tok1: Option<String>, pub tok2: Option<String>,
     pub dry: bool,
     pub delete1: bool,
+    pub sync_duplicates: bool,
     pub folders_only: Vec<String>,
     pub include: Vec<String>,
     pub exclude: Vec<String>,
@@ -57,6 +58,7 @@ pub fn config_from(p: &Parsed) -> Config {
         tls2: p.flags.get("ssl2").copied().unwrap_or(true),
         dry: p.flags.get("dry").copied().unwrap_or(false),
         delete1: p.flags.get("delete1").copied().unwrap_or(false),
+        sync_duplicates: p.flags.get("syncduplicates").copied().unwrap_or(false),
         tok1: v.get("oauthaccesstoken1").cloned(),
         tok2: v.get("oauthaccesstoken2").cloned(),
         folders_only: p.lists.get("folder").cloned().unwrap_or_default(),
@@ -258,14 +260,24 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<crat
             let mid = meta.header.as_deref()
                 .and_then(|h| message_id(h))
                 .unwrap_or_default();
-            if !mid.is_empty() && !seen_src.insert(mid.clone()) {
-                s.dup1 += 1; // duplicate Message-ID within host1
-                f_dup1 += 1;
-            }
             if mid.is_empty() {
-                // imapsync ignores messages with no usable Message-ID header
+                // imapsync (source line ~2792): "no wanted headers so we ignore
+                // this message" - counted void + skipped, bytes counted skipped
                 s.void1 += 1;
+                s.skipped += 1;
+                s.bytes_skip += meta.size;
+                let _ = writeln!(out, "Host1: {f1}/{uid} size {} ignored (no wanted headers so we ignore this message. To solve this: use --addheader)", meta.size);
                 continue;
+            }
+            if !seen_src.insert(mid.clone()) {
+                // imapsync: within-host1 duplicate counted, and NOT copied
+                // unless --syncduplicates (source line ~2806).
+                s.dup1 += 1;
+                f_dup1 += 1;
+                if !cfg.sync_duplicates {
+                    s.skipped += 1;
+                    continue;
+                }
             }
             if dest_msgids.contains(&mid) {
                 matched += 1;
@@ -277,12 +289,14 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<crat
             s.transferred += 1;
             let _ = writeln!(out, "Copy #{} from {f1} (UID {uid}) to {f2}", s.transferred);
             if cfg.dry {
+                dest_msgids.insert(mid.clone());
                 continue;
             }
             let body = src.uid_fetch_body(uid)?;
             s.bytes_xfer += body.len() as u64;
             s.biggest = s.biggest.max(body.len() as u64);
             dst.append(&f2, &body, &meta.flags, &meta.internaldate)?;
+            dest_msgids.insert(mid.clone());
             if cfg.delete1 {
                 src.uid_store(uid, "+FLAGS", &["\\Deleted".to_string()])?;
                 src.expunge()?;
