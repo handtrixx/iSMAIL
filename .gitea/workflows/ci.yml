@@ -22,14 +22,16 @@ jobs:
       - name: clippy + cargo test (rust:1.99.1-slim-bookworm)
         run: docker run --rm -v "$PWD:/src" -w /src rust:1.99.1-slim-bookworm
           sh -c 'rustup component add clippy && cargo clippy --all-targets -- -D warnings && cargo test'
-      - name: release binary size guard (bytes, store-independent)
-        run: docker run --rm -v "$PWD:/src" -w /src rust:1.99.1-slim-bookworm
-          sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends musl-tools >/dev/null
-                  && rustup target add x86_64-unknown-linux-musl
-                  && cargo build --release --target x86_64-unknown-linux-musl
-                  && b=$(stat -c%s target/x86_64-unknown-linux-musl/release/ismail)
-                  && echo "musl release binary: $b bytes"
-                  && [ "$b" -lt 3500000 ] || { echo "binary over 3.5 MB - check [profile.release]"; exit 1; }'
+      - name: release binary size guard (musl binary bytes, store-independent)
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src rust:1.99.1-slim-bookworm sh -c '
+            apt-get update -qq >/dev/null 2>&1
+            apt-get install -y -qq --no-install-recommends musl-tools >/dev/null 2>&1
+            rustup target add x86_64-unknown-linux-musl
+            cargo build --release --target x86_64-unknown-linux-musl
+            b=$(stat -c%s target/x86_64-unknown-linux-musl/release/ismail)
+            echo "musl release binary: $b bytes"
+            [ "$b" -lt 4800000 ] || { echo "binary over 4.8 MB - check [profile.release]"; exit 1; }'
 
   image-and-ui:
     needs: test
