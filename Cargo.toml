@@ -1,6 +1,6 @@
 [package]
 name = "ismail"
-version = "0.1.0"
+version = "0.4.1"
 edition = "2021"
 description = "iSMAIL - Rust rewrite of imapsync with 100% command-line compatibility"
 license = "AGPL-3.0-or-later"
@@ -12,3 +12,13 @@ webpki-roots = "0.26"
 base64 = "0.22"
 regex = "1"
 chrono = "0.4"
+
+# Size-tuned release build (image goal: one small static binary).
+# opt-level="s": network-bound work, so speed is not the bottleneck.
+# unicode regex tables stay in: folder-name regex parity with imapsync beats
+# a few hundred KB (chrono/regex feature-trimming measured to save nothing).
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = true

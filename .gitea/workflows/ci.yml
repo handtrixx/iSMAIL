@@ -30,8 +30,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build image
         run: docker build -t ismail-ci .
-      - name: Report image size
-        run: docker image inspect --format '{{.Size}} bytes (ismail-ci image)' ismail-ci
+      - name: Assert image size budget (regression guard, profile in Cargo.toml)
+        run: |
+          size=$(docker image inspect --format '{{.Size}}' ismail-ci)
+          echo "ismail-ci image: $size bytes"
+          [ "$size" -lt 4000000 ] || { echo "image over 4 MB budget - check [profile.release]"; exit 1; }
       - name: Serve smoke test (UI + API + transcript hygiene)
         run: |
           set -e
@@ -59,7 +62,7 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' http://ismail-smoke:8120/api/version)
           [ "$code" = 401 ] || { echo "expected 401, got $code"; exit 1; }
           v=$(curl -fsS -H "Authorization: Bearer citest-token" http://ismail-smoke:8120/api/version)
-          echo "$v" | grep -q '"version":"0.4.0"' || { echo "unexpected version body: $v"; exit 1; }
+          echo "$v" | grep -qE '"version":"[0-9]+\.[0-9]+\.[0-9]+"' || { echo "unexpected version body: $v"; exit 1; }
 
           # UI is served at /
           curl -fsS -H "Authorization: Bearer citest-token" http://ismail-smoke:8120/ \

@@ -1,6 +1,6 @@
-//! iSMAIL - Rust rewrite of imapsync with 100% CLI compatibility.
-//! Phases: CLI contract (done), engine core (this), XOAUTH2+presets, parity.
-//! See tracker homelab/tracker#100.
+//! iSMAIL - Rust rewrite of imapsync with 100% CLI compatibility, plus
+//! iSMAIL extensions: --serve (web API + UI + in-app scheduler).
+//! Story homelab/tracker#100 (closed), follow-ups #101.
 
 mod api;
 mod imap;
@@ -9,7 +9,7 @@ mod report;
 mod sched;
 mod sync;
 
-pub const VERSION: &str = "0.4.0";
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const EXIT_FAIL: i32 = 1; // sync failed (imapsync: permanent failure)
 const EXIT_USAGE: i32 = 64; // imapsync 2.326: unknown option -> 64 (verified live)
@@ -117,20 +117,16 @@ fn main() {
         if let Some(file) = parsed.values.get("logfile") {
             let dir = parsed.values.get("logdir").cloned().unwrap_or_else(|| ".".into());
             let path = std::path::Path::new(&dir).join(file);
-            let stamp = format!("\n--- ismail run {} ---\n{out}\n", chrono_stub());
+            let stamp = format!(
+                "\n--- ismail run {} ---\n{out}\n",
+                chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
+            );
             if let Err(e) = append_log(&path, &stamp) {
                 eprintln!("iSMAIL: cannot write logfile {}: {e}", path.display());
             }
         }
     }
     std::process::exit(code);
-}
-
-fn chrono_stub() -> String {
-    // no chrono dep yet: second-resolution epoch stamp, human date comes in phase 5
-    format!("{}", std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs()).unwrap_or(0))
 }
 
 fn append_log(path: &std::path::Path, s: &str) -> std::io::Result<()> {
