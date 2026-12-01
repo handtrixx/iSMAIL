@@ -161,6 +161,29 @@ fn folder_mapping() {
 }
 
 #[test]
+fn ssl_flag_sets_default_port_like_perl() {
+    // imapsync 2.326 line 1799: portN ||= sslN ? 993 : 143
+    let sv = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let p = crate::options::parse(&sv(&[
+        "--host1", "a", "--user1", "u", "--password1", "x", "--ssl1",
+        "--host2", "b", "--user2", "v", "--password2", "y", "--nossl2",
+    ]))
+    .unwrap();
+    let c = config_from(&p);
+    assert_eq!(c.p1, 993);
+    assert!(c.tls1);
+    assert_eq!(c.p2, 143);
+    assert!(!c.tls2);
+    // explicit port always wins
+    let p2 = crate::options::parse(&sv(&[
+        "--host1", "a", "--user1", "u", "--password1", "x", "--ssl1", "--port1", "143",
+        "--host2", "b", "--user2", "v", "--password2", "y",
+    ]))
+    .unwrap();
+    assert_eq!(config_from(&p2).p1, 143);
+}
+
+#[test]
 fn gmail_preset_expands() {
     let p = crate::options::parse(&[
         "--gmail1".to_string(),

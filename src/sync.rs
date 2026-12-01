@@ -40,17 +40,21 @@ pub fn apply_presets(p: &Parsed, cfg: &mut Config) {
 
 pub fn config_from(p: &Parsed) -> Config {
     let v = &p.values;
+    // imapsync 2.326 line 1799: portN defaults to 993 when sslN is set, 143
+    // otherwise. Negations land under the base key ("--nossl1" => ssl1=false).
+    let ssl1 = p.flags.get("ssl1").copied().unwrap_or(false);
+    let ssl2 = p.flags.get("ssl2").copied().unwrap_or(false);
     let mut cfg = Config {
         h1: v.get("host1").cloned().unwrap_or_default(),
-        p1: port_or(v, "port1", 143),
+        p1: port_or(v, "port1", if ssl1 { 993 } else { 143 }),
         u1: v.get("user1").cloned().unwrap_or_default(),
         pw1: v.get("password1").cloned().unwrap_or_default(),
-        tls1: !p.flags.get("nossl1").copied().unwrap_or(false),
+        tls1: p.flags.get("ssl1").copied().unwrap_or(true),
         h2: v.get("host2").cloned().unwrap_or_default(),
-        p2: port_or(v, "port2", 143),
+        p2: port_or(v, "port2", if ssl2 { 993 } else { 143 }),
         u2: v.get("user2").cloned().unwrap_or_default(),
         pw2: v.get("password2").cloned().unwrap_or_default(),
-        tls2: !p.flags.get("nossl2").copied().unwrap_or(false),
+        tls2: p.flags.get("ssl2").copied().unwrap_or(true),
         dry: p.flags.get("dry").copied().unwrap_or(false),
         delete1: p.flags.get("delete1").copied().unwrap_or(false),
         tok1: v.get("oauthaccesstoken1").cloned(),
