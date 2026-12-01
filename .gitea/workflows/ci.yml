@@ -31,7 +31,7 @@ jobs:
       - name: Build image
         run: docker build -t ismail-ci .
       - name: Report image size
-        run: docker image inspect -f 'image size: {{.Size}} bytes' ismail-ci
+        run: docker image inspect --format '{{.Size}} bytes (ismail-ci image)' ismail-ci
       - name: Serve smoke test (UI + API + transcript hygiene)
         run: |
           set -e
