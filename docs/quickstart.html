@@ -47,7 +47,7 @@ ismail --host1 imap.gmail.com --user1 you@gmail.com --password1 'app-pass' --ssl
 cargo build --release --target x86_64-unknown-linux-musl
 
 <span class="c"># or build the image (~3 MB)</span>
-docker build -t ismail:0.4.1 --build-arg VERSION=0.4.1 .</code></pre>
+docker build -t ismail:0.5.0 --build-arg VERSION=0.5.0 .</code></pre>
 
   <h2>Serving the API, UI and scheduler</h2>
   <p><code>--serve</code> starts the long-running mode: HTTP API + embedded web UI + in-process
@@ -62,12 +62,29 @@ docker build -t ismail:0.4.1 --build-arg VERSION=0.4.1 .</code></pre>
   <pre><code>docker run -d --name ismail \
   -p 127.0.0.1:8120:8120 \
   -v ./ismail-data:/data \
-  ismail:0.4.1 \
+  ismail:0.5.0 \
     --serve --listen 0.0.0.0:8120 \
     --apitokenfile /data/token \
     --schedulefile /data/schedules.json</code></pre>
   <div class="note">The container runs as uid 65534: the mounted directory must be writable by it
   (<code>sudo chown 65534 ismail-data</code>), or the schedule file cannot be persisted.</div>
+
+  <h2>Push mode: --idle1 (mail the moment it lands)</h2>
+  <p>Instead of waiting for the next schedule tick, <code>--idle1</code> uses
+  <b>IMAP IDLE</b> (RFC 2177) — the push mechanism built into the protocol, which imapsync
+  never exposed. iSMAIL syncs immediately at start, then holds an open IDLE connection on the
+  source INBOX; the server pushes <code>* N EXISTS</code> the instant new mail arrives and the
+  next sync starts within about a second. It re-issues IDLE every 2 minutes (servers cap sessions
+  at ~29 min), reconnects with backoff on drops, and — importantly — a <i>failed</i> sync round
+  retries after backoff rather than waiting for a push that a broken destination could never
+  trigger. Gmail, GMX, iCloud, Dovecot and Stalwart all support IDLE (the capability is checked
+  the same way <code>CAPABILITY</code> reports it).</p>
+  <pre><code><span class="c"># one-shot today, push watcher tomorrow - same flags either way</span>
+ismail --idle1 --optionsfile /data/gmail.flags   <span class="c"># the .flags file holds the usual sync args</span></code></pre>
+  <div class="note">IDLE pushes the <b>notification</b>, not the message — the fetch still runs
+  normally, right after. And the watch is on the source <b>INBOX</b>: mail that arrives directly
+  into an odd subfolder won't wake it. The recommended production shape is therefore
+  <code>--idle1</code> for immediacy <b>plus</b> one nightly scheduled sweep as the safety net.</div>
 
   <h2>Running permanently with docker compose</h2>
   <p>The intended production shape: one compose service that stays up, serves the UI, and fires
@@ -76,7 +93,7 @@ docker build -t ismail:0.4.1 --build-arg VERSION=0.4.1 .</code></pre>
   <pre><code># docker-compose.yml
 services:
   ismail:
-    image: ismail:0.4.1
+    image: ismail:0.5.0
     restart: unless-stopped
     command:
       - --serve
@@ -95,6 +112,15 @@ services:
       interval: 60s
       timeout: 5s
       retries: 3</code></pre>
+  <p>The push watcher is a second one-line service — sync flags live in an options file so they
+  never appear in the process list:</p>
+  <pre><code>  <span class="c"># in the same docker-compose.yml</span>
+  ismail-push:
+    image: ismail:0.5.0
+    restart: unless-stopped
+    command: ["--idle1", "--optionsfile", "/data/gmail.flags"]
+    volumes: ["./data:/data"]   <span class="c"># gmail.flags: chmod 600, same care as the token</span></code></pre>
+
   <p>Give the container a real hostname in front of it with your reverse proxy
   (Caddy/Traefik/nginx): terminate TLS there and either pass through the bearer token or require
   the proxy's own auth on top. <code>docker compose up -d</code>, then open the UI and add your

@@ -38,7 +38,8 @@
     <div class="card"><b>1:1 CLI &amp; log compatibility</b><span>325 accepted option spellings extracted from the live imapsync 2.326 option spec; identical exit codes (0 / 1 / 64 / 101); imapsync-style transcripts with the same statistics keys, so existing log consumers keep working.</span></div>
     <div class="card"><b>Web API</b><span>Every CLI option and operation reachable over HTTP: start a dry-run or sync, follow its transcript live, manage schedules. <a href="api.html">Reference</a>.</span></div>
     <div class="card"><b>Web UI &amp; scheduler</b><span>Ad-hoc runs and scheduled operations — the production shell loop replaced by something you can watch, pause and audit. <a href="ui.html">Walkthrough</a>.</span></div>
-    <div class="card"><b>One fat image</b><span>Engine, API, UI and scheduler in one 3.13 MB scratch image: static musl binary, embedded TLS roots, non-root, no dependencies.</span></div>
+    <div class="card"><b>Push, not polling</b><span><code>--idle1</code> rides IMAP IDLE (RFC 2177): the source server pushes EXISTS the moment mail lands and the next sync starts ~1 s later — with renew, reconnect and backoff. Schedules become the safety net. imapsync never had this.</span></div>
+    <div class="card"><b>One fat image</b><span>Engine, API, UI, scheduler and push watcher in one 3.13 MB scratch image: static musl binary, embedded TLS roots, non-root, no dependencies.</span></div>
   </div>
 
   <h2>CLI, exactly as you know it</h2>
@@ -92,6 +93,7 @@ ismail --host1 imap.gmail.com --user1 you@gmail.com --password1 'app-pass' \
     <tr><td>Web API (all CLI options over HTTP)</td><td class="ok">done</td></tr>
     <tr><td>Web UI + in-app scheduler</td><td class="ok">done</td></tr>
     <tr><td>Fat image: 3.13 MB scratch, OCI-labelled, CI size budget</td><td class="ok">done</td></tr>
+    <tr><td>IDLE push mode <code>--idle1</code> (v0.5.0, mock-tested incl. drop/reconnect)</td><td class="ok">done</td></tr>
     <tr><td>Replacing a live production imapsync deployment</td><td class="soon">your call — run it beside your current setup with <code>--dry</code> first</td></tr>
   </table>
 

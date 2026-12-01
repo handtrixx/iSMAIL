@@ -4,7 +4,7 @@
 
 | version | supported |
 |---|---|
-| latest (currently 0.4.x) | ✅ |
+| latest (currently 0.5.x) | ✅ |
 | everything else | ❌ (single-maintainer 0.x project — always run the latest) |
 
 ## Reporting a vulnerability

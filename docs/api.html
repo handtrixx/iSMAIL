@@ -31,7 +31,7 @@
   <h2>Endpoints</h2>
   <table>
     <tr><th>method &amp; path</th><th>returns</th></tr>
-    <tr><td><code>GET /api/version</code></td><td><code>{"version":"0.4.1","contract":325}</code> — also handy as a healthcheck</td></tr>
+    <tr><td><code>GET /api/version</code></td><td><code>{"version":"0.5.0","contract":325}</code> — also handy as a healthcheck</td></tr>
     <tr><td><code>POST /api/sync</code></td><td>starts a run, <code>202 {"run_id":N}</code>; 400 with a message for unknown options or missing credentials</td></tr>
     <tr><td><code>GET /api/runs</code></td><td>run summaries: <code>{"id","dry","state","exit","started","source"}</code> — <code>state</code>: <code>running</code> → <code>done</code>; <code>source</code>: <code>api</code> or <code>sched:&lt;id&gt;</code></td></tr>
     <tr><td><code>GET /api/runs/&lt;id&gt;/log</code></td><td>full transcript, <code>text/plain</code>, grows while the run is in progress; passwords never appear in it</td></tr>

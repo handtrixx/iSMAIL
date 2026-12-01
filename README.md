@@ -16,6 +16,8 @@ The numbers, all measured rather than claimed:
   contract **generated from the live production imapsync 2.326 binary**, not hand-written
 - **Exit-code parity** verified against that binary: `0` OK, `1` failure, `64` unknown option, `101` missing credentials
 - **Any IMAP4rev1 server** with password/app-password auth: standard protocol over TLS/STARTTLS — Dovecot, Stalwart, Courier, … (XOAUTH2 login is on the roadmap; it's what Exchange/Fastmail now demand); the live verification set (Gmail, GMX, iCloud → Stalwart) just happens to be what runs here
+- **Push, not just cron**: `--idle1` holds an IMAP IDLE session (RFC 2177) on the source and
+  starts a sync the second the server pushes `EXISTS` — a capability imapsync never had
 - **4/4 production mailboxes** produce identical `--dry` copy plans side by side with imapsync 2.326
 - **Real sync parity**: 12/12 messages transferred on live test accounts, destination Message-ID sets identical, rerun transfers 0
 - **3.13 MB** `scratch` image: static musl binary, embedded TLS roots (`rustls` + `webpki-roots`), runs as uid 65534, OCI-labelled
@@ -37,8 +39,8 @@ Or run the image (see [`docs/quickstart.html`](https://handtrixx.github.io/iSMAI
 for volume permissions and security notes):
 
 ```sh
-docker build -t ismail:0.4.1 --build-arg VERSION=0.4.1 .
-docker run -d -p 127.0.0.1:8120:8120 -v ./ismail-data:/data ismail:0.4.1 \
+docker build -t ismail:0.5.0 --build-arg VERSION=0.5.0 .
+docker run -d -p 127.0.0.1:8120:8120 -v ./ismail-data:/data ismail:0.5.0 \
   --serve --listen 0.0.0.0:8120 --apitokenfile /data/token --schedulefile /data/schedules.json
 ```
 
@@ -48,7 +50,7 @@ the UI and the schedule firing itself (no host crons; the binary doubles as its 
 ```yaml
 services:
   ismail:
-    image: ismail:0.4.1
+    image: ismail:0.5.0
     restart: unless-stopped
     command: [--serve, --listen, "0.0.0.0:8120", --apitokenfile, /data/token,
               --schedulefile, /data/schedules.json]
@@ -121,9 +123,11 @@ smoke test (auth, UI, transcript hygiene, schedule CRUD).
 
 ## Status
 
-`v0.4.1` — CLI contract, sync engine, web API, UI and scheduler are complete and verified
-against live systems (see the numbers above). Swapping a *production* imapsync deployment over
-is a deliberate choice: run iSMAIL beside it with `--dry` until the plans match, then cut over.
+`v0.5.0` — CLI contract, sync engine, web API, UI, scheduler and IDLE push mode are complete
+and verified against live systems (see the numbers above; the 0.4.1 line added the parity fixes
+and docs). Swapping a *production* imapsync deployment over is a deliberate choice: run iSMAIL
+beside it with `--dry` until the plans match, then cut over — the recommended prod shape is one
+`--idle1` push container plus a nightly scheduled sweep.
 
 ## Security & compliance — no badges, real work
 
