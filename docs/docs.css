@@ -3,6 +3,7 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 main{max-width:920px;margin:0 auto;padding:2.5rem 1.25rem 4rem}
 h1{font-size:2.2rem;margin:.2em 0 .1em;letter-spacing:-.02em}
+h1 img.mark{width:1.15em;height:1.15em;vertical-align:-.12em;margin-right:.18em}
 h1 .m{color:var(--acc)}
 .tag{color:var(--dim);margin:0 0 1.6rem}
 h2{font-size:.85rem;margin:2.2rem 0 .6rem;color:var(--acc);text-transform:uppercase;letter-spacing:.08em}

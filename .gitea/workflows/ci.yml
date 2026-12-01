@@ -22,19 +22,24 @@ jobs:
       - name: clippy + cargo test (rust:1.99.1-slim-bookworm)
         run: docker run --rm -v "$PWD:/src" -w /src rust:1.99.1-slim-bookworm
           sh -c 'rustup component add clippy && cargo clippy --all-targets -- -D warnings && cargo test'
+      - name: release binary size guard (bytes, store-independent)
+        run: docker run --rm -v "$PWD:/src" -w /src rust:1.99.1-slim-bookworm
+          sh -c 'apt-get update -qq && apt-get install -y -qq --no-install-recommends musl-tools >/dev/null
+                  && rustup target add x86_64-unknown-linux-musl
+                  && cargo build --release --target x86_64-unknown-linux-musl
+                  && b=$(stat -c%s target/x86_64-unknown-linux-musl/release/ismail)
+                  && echo "musl release binary: $b bytes"
+                  && [ "$b" -lt 3500000 ] || { echo "binary over 3.5 MB - check [profile.release]"; exit 1; }'
 
   image-and-ui:
     needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build image (provenance off - attestation manifests inflate .Size)
+      - name: Build image
         run: docker build --provenance=false -t ismail-ci .
-      - name: Assert image size budget (regression guard, profile in Cargo.toml)
-        run: |
-          size=$(docker image inspect --format '{{.Size}}' ismail-ci)
-          echo "ismail-ci image: $size bytes"
-          [ "$size" -lt 4000000 ] || { echo "image over 4 MB budget - check [profile.release]"; exit 1; }
+      - name: Report image size (informational - .Size semantics depend on the daemon image store)
+        run: docker image inspect --format '{{.Size}} bytes (ismail-ci image)' ismail-ci
       - name: Serve smoke test (UI + API + transcript hygiene)
         run: |
           set -e

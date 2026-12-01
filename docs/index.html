@@ -6,10 +6,11 @@
 <title>iSMAIL — Rust rewrite of imapsync</title>
 <meta name="description" content="iSMAIL: a from-scratch Rust rewrite of imapsync with 1:1 CLI and log-output compatibility, a web API for every command, and a web UI for ad-hoc and scheduled mail sync — in one 3 MB static binary.">
 <link rel="stylesheet" href="docs.css">
+<link rel="icon" type="image/svg+xml" href="ismail-logo.svg">
 </head>
 <body>
 <main>
-  <h1>i<span class="m">SMAIL</span></h1>
+  <h1><img class="mark" src="ismail-logo.svg" alt="">i<span class="m">SMAIL</span></h1>
   <nav>
     <a class="cur" href="index.html">home</a>
     <a href="quickstart.html">quickstart</a>
@@ -24,6 +25,12 @@
   it has no API, and scheduling means hand-written shell loops. iSMAIL keeps the exact behaviour
   you depend on and adds what never existed: a single-binary Rust engine, an HTTP API covering every
   CLI option, and a web UI with an in-process scheduler — all in one deployable image.</p>
+  <p><b>Any IMAP server works</b> (password/app-password auth) — the engine speaks standard
+  IMAP4rev1 over TLS and STARTTLS, exactly like imapsync: Dovecot, Stalwart, Courier, Gmail,
+  GMX, iCloud… Gmail/Outlook quirks are covered by the same presets (<code>--gmail1</code>,
+  <code>--office1</code>). XOAUTH2 token login — what MS Exchange and Fastmail now demand — is
+  on the roadmap. The live verification set just happens to be Gmail + GMX + iCloud →
+  Stalwart.</p>
 
   <h2>What you get</h2>
   <div class="grid">
@@ -47,9 +54,9 @@ ismail --host1 imap.gmail.com --user1 you@gmail.com --password1 'app-pass' \
 
   <h2>Verified against the real thing</h2>
   <ul>
-    <li>Production parity: Gmail, GMX and iCloud mailboxes run side by side with imapsync 2.326
-    in <code>--dry</code> mode — <b>4/4 identical copy plans</b>, duplicate and headerless-message
-    counts and folder mappings matching exactly.</li>
+    <li>Production parity: four live mailboxes (Gmail, GMX, iCloud) run side by side with
+    imapsync 2.326 in <code>--dry</code> mode — <b>4/4 identical copy plans</b>, duplicate and
+    headerless-message counts and folder mappings matching exactly.</li>
     <li>Real (non-dry) parity: live test accounts, <b>12/12 messages transferred</b>, destination
     Message-ID sets identical, rerun transfers 0 (idempotent).</li>
     <li>Exit codes <b>0 / 1 / 64 / 101</b> verified against the production binary, not guessed.</li>
