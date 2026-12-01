@@ -1,0 +1,2060 @@
+{
+ "abletosearch": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "abletosearch1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "abletosearch2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "abort": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/behavior",
+  "type": "flag"
+ },
+ "abortbyfile": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "addheader": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/miscellaneous",
+  "type": "flag"
+ },
+ "allowsizemismatch": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "appendlimit": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "int"
+ },
+ "authmd5": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "authmd51": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/authentication",
+  "type": "flag"
+ },
+ "authmd52": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/authentication",
+  "type": "flag"
+ },
+ "authmech1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/authentication",
+  "type": "str"
+ },
+ "authmech2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/authentication",
+  "type": "str"
+ },
+ "authuser1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/authentication",
+  "type": "str"
+ },
+ "authuser2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/authentication",
+  "type": "str"
+ },
+ "automap": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "flag"
+ },
+ "buffersize": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "int"
+ },
+ "cacheaftercopy": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "checkfoldersexist": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "checkmessageexists": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "checknoabletosearch": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "checkselectable": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "compress1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "compress2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "debug": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/debugging",
+  "type": "flag"
+ },
+ "debugcache": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "debugcontent": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/debugging",
+  "type": "flag"
+ },
+ "debugcrossduplicates": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/messages",
+  "type": "flag"
+ },
+ "debugenv": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "debugflags": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/debugging",
+  "type": "flag"
+ },
+ "debugfolders": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/debugging",
+  "type": "flag"
+ },
+ "debugimap": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/debugging",
+  "type": "flag"
+ },
+ "debugimap1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/debugging",
+  "type": "flag"
+ },
+ "debugimap2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/debugging",
+  "type": "flag"
+ },
+ "debuglabels": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "debuglist": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "debugmemory": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/debugging",
+  "type": "flag"
+ },
+ "debugsig": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "debugsleep": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flo"
+ },
+ "debugssl": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/encryption",
+  "type": "int"
+ },
+ "delete1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/deletions",
+  "type": "flag"
+ },
+ "delete1emptyfolders": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/deletions",
+  "type": "flag"
+ },
+ "delete2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/deletions",
+  "type": "flag"
+ },
+ "delete2duplicates": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/deletions",
+  "type": "flag"
+ },
+ "delete2folders": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/deletions",
+  "type": "flag"
+ },
+ "delete2foldersbutnot": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/deletions",
+  "type": "str"
+ },
+ "delete2foldersonly": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/deletions",
+  "type": "str"
+ },
+ "disarmreadreceipts": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/messages",
+  "type": "flag"
+ },
+ "dockercontext": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "domain1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/authentication",
+  "type": "str"
+ },
+ "domain2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/authentication",
+  "type": "str"
+ },
+ "domino1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/specific",
+  "type": "flag"
+ },
+ "domino2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/specific",
+  "type": "flag"
+ },
+ "dry": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options",
+  "type": "flag"
+ },
+ "dry1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "emailreport1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/behavior",
+  "type": "flag"
+ },
+ "emailreport2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/behavior",
+  "type": "flag"
+ },
+ "emailreportfrom": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "str"
+ },
+ "errorsdump": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "errorsmax": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/debugging",
+  "type": "int"
+ },
+ "exchange1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/specific",
+  "type": "flag"
+ },
+ "exchange2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/specific",
+  "type": "flag"
+ },
+ "exclude": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "str"
+ },
+ "exitonload": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "exitwhenover": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/behavior",
+  "type": "int"
+ },
+ "expunge1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/deletions",
+  "type": "flag"
+ },
+ "expunge2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "expungeaftereach": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "extra": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "str"
+ },
+ "f1f2": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "str"
+ },
+ "fastio1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "fastio2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "filterbuggyflags": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/flags",
+  "type": "flag"
+ },
+ "filterflags": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "fixcolonbug": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "fixslash2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "flagscase": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "folder": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "str"
+ },
+ "folderfirst": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "str"
+ },
+ "folderlast": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "str"
+ },
+ "folderrec": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "str"
+ },
+ "foldersizes": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "foldersizesatend": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "foldersizesbyselect": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "folderslists": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "gmail1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/specific",
+  "type": "flag"
+ },
+ "gmail2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/specific",
+  "type": "flag"
+ },
+ "help": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/behavior",
+  "type": "flag"
+ },
+ "helpdebug": {
+  "multi": false,
+  "origin": "help",
+  "section": "meta",
+  "type": "flag"
+ },
+ "host1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/credentials",
+  "type": "str"
+ },
+ "host2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/credentials",
+  "type": "str"
+ },
+ "id": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "id1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "id2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "idatefromheader": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/dates",
+  "type": "flag"
+ },
+ "include": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "str"
+ },
+ "justautomap": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "justbanner": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "justconnect": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/behavior",
+  "type": "flag"
+ },
+ "justfolderlists": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "justfolders": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/behavior",
+  "type": "flag"
+ },
+ "justfoldersizes": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "flag"
+ },
+ "justlogin": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/behavior",
+  "type": "flag"
+ },
+ "keepalive1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/behavior",
+  "type": "flag"
+ },
+ "keepalive2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/behavior",
+  "type": "flag"
+ },
+ "log": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/log",
+  "type": "flag"
+ },
+ "logdir": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/log",
+  "type": "str"
+ },
+ "logfile": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/log",
+  "type": "str"
+ },
+ "loglogfile": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "maxage": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/dates",
+  "type": "flo"
+ },
+ "maxbytesafter": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/behavior",
+  "type": "int"
+ },
+ "maxbytespersecond": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/behavior",
+  "type": "int"
+ },
+ "maxlinelength": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/dates",
+  "type": "int"
+ },
+ "maxmessagespersecond": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/behavior",
+  "type": "flo"
+ },
+ "maxsize": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/dates",
+  "type": "int"
+ },
+ "maxsleep": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/behavior",
+  "type": "flo"
+ },
+ "memorystress": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "messageidnodomain": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "minage": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/dates",
+  "type": "flo"
+ },
+ "minsize": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/dates",
+  "type": "int"
+ },
+ "mixfolders": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "modulesversion": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noabletosearch": {
+  "multi": false,
+  "negates": "abletosearch",
+  "origin": "negated",
+  "section": "Options/dates",
+  "type": "flag"
+ },
+ "noabletosearch1": {
+  "multi": false,
+  "negates": "abletosearch1",
+  "origin": "negated",
+  "section": "Options/dates",
+  "type": "flag"
+ },
+ "noabletosearch2": {
+  "multi": false,
+  "negates": "abletosearch2",
+  "origin": "negated",
+  "section": "Options/dates",
+  "type": "flag"
+ },
+ "noaddheader": {
+  "multi": false,
+  "negates": "addheader",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noallowsizemismatch": {
+  "multi": false,
+  "negates": "allowsizemismatch",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noauthmd5": {
+  "multi": false,
+  "negates": "authmd5",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noauthmd51": {
+  "multi": false,
+  "negates": "authmd51",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noauthmd52": {
+  "multi": false,
+  "negates": "authmd52",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noautomap": {
+  "multi": false,
+  "negates": "automap",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nocacheaftercopy": {
+  "multi": false,
+  "negates": "cacheaftercopy",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nocheckfoldersexist": {
+  "multi": false,
+  "negates": "checkfoldersexist",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nocheckmessageexists": {
+  "multi": false,
+  "negates": "checkmessageexists",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nochecknoabletosearch": {
+  "multi": false,
+  "negates": "checknoabletosearch",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nocheckselectable": {
+  "multi": false,
+  "negates": "checkselectable",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nocompress1": {
+  "multi": false,
+  "negates": "compress1",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nocompress2": {
+  "multi": false,
+  "negates": "compress2",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodebug": {
+  "multi": false,
+  "negates": "debug",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodebugcache": {
+  "multi": false,
+  "negates": "debugcache",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodebugcontent": {
+  "multi": false,
+  "negates": "debugcontent",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodebugcrossduplicates": {
+  "multi": false,
+  "negates": "debugcrossduplicates",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodebugenv": {
+  "multi": false,
+  "negates": "debugenv",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodebugflags": {
+  "multi": false,
+  "negates": "debugflags",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodebugfolders": {
+  "multi": false,
+  "negates": "debugfolders",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodebugimap": {
+  "multi": false,
+  "negates": "debugimap",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodebugimap1": {
+  "multi": false,
+  "negates": "debugimap1",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodebugimap2": {
+  "multi": false,
+  "negates": "debugimap2",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodebuglabels": {
+  "multi": false,
+  "negates": "debuglabels",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodebuglist": {
+  "multi": false,
+  "negates": "debuglist",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodebugmemory": {
+  "multi": false,
+  "negates": "debugmemory",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodebugsig": {
+  "multi": false,
+  "negates": "debugsig",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodelete1": {
+  "multi": false,
+  "negates": "delete1",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodelete2": {
+  "multi": false,
+  "negates": "delete2",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodelete2duplicates": {
+  "multi": false,
+  "negates": "delete2duplicates",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodelete2folders": {
+  "multi": false,
+  "negates": "delete2folders",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodisarmreadreceipts": {
+  "multi": false,
+  "negates": "disarmreadreceipts",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodockercontext": {
+  "multi": false,
+  "negates": "dockercontext",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodry": {
+  "multi": false,
+  "negates": "dry",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nodry1": {
+  "multi": false,
+  "negates": "dry1",
+  "origin": "negated",
+  "section": "Options/messages",
+  "type": "flag"
+ },
+ "noemailreport1": {
+  "multi": false,
+  "negates": "emailreport1",
+  "origin": "negated",
+  "section": "Options/behavior",
+  "type": "flag"
+ },
+ "noemailreport2": {
+  "multi": false,
+  "negates": "emailreport2",
+  "origin": "negated",
+  "section": "Options/behavior",
+  "type": "flag"
+ },
+ "noerrorsdump": {
+  "multi": false,
+  "negates": "errorsdump",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noexclude": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noexitonload": {
+  "multi": false,
+  "negates": "exitonload",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noexpunge1": {
+  "multi": false,
+  "negates": "expunge1",
+  "origin": "negated",
+  "section": "Options/deletions",
+  "type": "flag"
+ },
+ "noexpunge2": {
+  "multi": false,
+  "negates": "expunge2",
+  "origin": "negated",
+  "section": "Options/deletions",
+  "type": "flag"
+ },
+ "noexpungeaftereach": {
+  "multi": false,
+  "negates": "expungeaftereach",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nof1f2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nofastio1": {
+  "multi": false,
+  "negates": "fastio1",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nofastio2": {
+  "multi": false,
+  "negates": "fastio2",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nofilterbuggyflags": {
+  "multi": false,
+  "negates": "filterbuggyflags",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nofilterflags": {
+  "multi": false,
+  "negates": "filterflags",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nofixcolonbug": {
+  "multi": false,
+  "negates": "fixcolonbug",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nofixslash2": {
+  "multi": false,
+  "negates": "fixslash2",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noflagscase": {
+  "multi": false,
+  "negates": "flagscase",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nofoldersizes": {
+  "multi": false,
+  "negates": "foldersizes",
+  "origin": "negated",
+  "section": "Options/folders",
+  "type": "flag"
+ },
+ "nofoldersizesatend": {
+  "multi": false,
+  "negates": "foldersizesatend",
+  "origin": "negated",
+  "section": "Options/folders",
+  "type": "flag"
+ },
+ "nofolderslists": {
+  "multi": false,
+  "negates": "folderslists",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noid": {
+  "multi": false,
+  "negates": "id",
+  "origin": "negated",
+  "section": "Options/behavior",
+  "type": "flag"
+ },
+ "noid1": {
+  "multi": false,
+  "negates": "id1",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noid2": {
+  "multi": false,
+  "negates": "id2",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noidatefromheader": {
+  "multi": false,
+  "negates": "idatefromheader",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nojustautomap": {
+  "multi": false,
+  "negates": "justautomap",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nojustbanner": {
+  "multi": false,
+  "negates": "justbanner",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nojustconnect": {
+  "multi": false,
+  "negates": "justconnect",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nojustfolderlists": {
+  "multi": false,
+  "negates": "justfolderlists",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nojustfolders": {
+  "multi": false,
+  "negates": "justfolders",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nojustfoldersizes": {
+  "multi": false,
+  "negates": "justfoldersizes",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nojustlogin": {
+  "multi": false,
+  "negates": "justlogin",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nokeepalive1": {
+  "multi": false,
+  "negates": "keepalive1",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nokeepalive2": {
+  "multi": false,
+  "negates": "keepalive2",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nolog": {
+  "multi": false,
+  "negates": "log",
+  "origin": "negated",
+  "section": "Options/log",
+  "type": "flag"
+ },
+ "nologlogfile": {
+  "multi": false,
+  "negates": "loglogfile",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nomemorystress": {
+  "multi": false,
+  "negates": "memorystress",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nomessageidnodomain": {
+  "multi": false,
+  "negates": "messageidnodomain",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nomixfolders": {
+  "multi": false,
+  "negates": "mixfolders",
+  "origin": "negated",
+  "section": "Options/folders",
+  "type": "flag"
+ },
+ "nomodulesversion": {
+  "multi": false,
+  "negates": "modulesversion",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nopidfilelocking": {
+  "multi": false,
+  "negates": "pidfilelocking",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nopipemesscheck": {
+  "multi": false,
+  "negates": "pipemesscheck",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noregexflag": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noregexmess": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noreleasecheck": {
+  "multi": false,
+  "negates": "releasecheck",
+  "origin": "negated",
+  "section": "Options/behavior",
+  "type": "flag"
+ },
+ "noresyncflags": {
+  "multi": false,
+  "negates": "resyncflags",
+  "origin": "negated",
+  "section": "Options/flags",
+  "type": "flag"
+ },
+ "noresynclabels": {
+  "multi": false,
+  "negates": "resynclabels",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nosanitize": {
+  "multi": false,
+  "negates": "sanitize",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noshowpasswords": {
+  "multi": false,
+  "negates": "showpasswords",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noskipcrossduplicates": {
+  "multi": false,
+  "negates": "skipcrossduplicates",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noskipemptyfolders": {
+  "multi": false,
+  "negates": "skipemptyfolders",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "noskipsize": {
+  "multi": false,
+  "negates": "skipsize",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nossl1": {
+  "multi": false,
+  "negates": "ssl1",
+  "origin": "negated",
+  "section": "Options/encryption",
+  "type": "flag"
+ },
+ "nossl2": {
+  "multi": false,
+  "negates": "ssl2",
+  "origin": "negated",
+  "section": "Options/encryption",
+  "type": "flag"
+ },
+ "nosslcheck": {
+  "multi": false,
+  "negates": "sslcheck",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nosubscribe": {
+  "multi": false,
+  "negates": "subscribe",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nosyncacls": {
+  "multi": false,
+  "negates": "syncacls",
+  "origin": "negated",
+  "section": "Options/miscellaneous",
+  "type": "flag"
+ },
+ "nosyncduplicates": {
+  "multi": false,
+  "negates": "syncduplicates",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nosyncflagsaftercopy": {
+  "multi": false,
+  "negates": "syncflagsaftercopy",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nosyncinternaldates": {
+  "multi": false,
+  "negates": "syncinternaldates",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nosynclabels": {
+  "multi": false,
+  "negates": "synclabels",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "notail": {
+  "multi": false,
+  "negates": "tail",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "notests": {
+  "multi": false,
+  "negates": "tests",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "notestsdebug": {
+  "multi": false,
+  "negates": "testsdebug",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "notestslive": {
+  "multi": false,
+  "negates": "testslive",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "notestslive2": {
+  "multi": false,
+  "negates": "testslive2",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "notestslive6": {
+  "multi": false,
+  "negates": "testslive6",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "notls1": {
+  "multi": false,
+  "negates": "tls1",
+  "origin": "negated",
+  "section": "Options/encryption",
+  "type": "flag"
+ },
+ "notls2": {
+  "multi": false,
+  "negates": "tls2",
+  "origin": "negated",
+  "section": "Options/encryption",
+  "type": "flag"
+ },
+ "notrylogin": {
+  "multi": false,
+  "negates": "trylogin",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nouid1": {
+  "multi": false,
+  "negates": "uid1",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nouid2": {
+  "multi": false,
+  "negates": "uid2",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nouidexpunge2": {
+  "multi": false,
+  "negates": "uidexpunge2",
+  "origin": "negated",
+  "section": "Options/deletions",
+  "type": "flag"
+ },
+ "nousecache": {
+  "multi": false,
+  "negates": "usecache",
+  "origin": "negated",
+  "section": "Options/dates",
+  "type": "flag"
+ },
+ "nouseuid": {
+  "multi": false,
+  "negates": "useuid",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "nowholeheaderifneeded": {
+  "multi": false,
+  "negates": "wholeheaderifneeded",
+  "origin": "negated",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "oauthaccesstoken1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/authentication",
+  "type": "str"
+ },
+ "oauthaccesstoken2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/authentication",
+  "type": "str"
+ },
+ "oauthdirect1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/authentication",
+  "type": "str"
+ },
+ "oauthdirect2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/authentication",
+  "type": "str"
+ },
+ "oauthrefreshcmd1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/authentication",
+  "type": "str"
+ },
+ "oauthrefreshcmd2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Examples",
+  "type": "str"
+ },
+ "office1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/specific",
+  "type": "flag"
+ },
+ "office2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/specific",
+  "type": "flag"
+ },
+ "optionsfile": {
+  "multi": false,
+  "origin": "help",
+  "section": "meta",
+  "type": "str"
+ },
+ "passfile1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/credentials",
+  "type": "str"
+ },
+ "passfile2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/credentials",
+  "type": "str"
+ },
+ "password1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/credentials",
+  "type": "str"
+ },
+ "password2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/credentials",
+  "type": "str"
+ },
+ "pidfile": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/tmp",
+  "type": "str"
+ },
+ "pidfilelocking": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/tmp",
+  "type": "flag"
+ },
+ "pipemess": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "Options/messages",
+  "type": "str"
+ },
+ "pipemesscheck": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "port1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/credentials",
+  "type": "int"
+ },
+ "port2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/credentials",
+  "type": "int"
+ },
+ "prefix1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "str"
+ },
+ "prefix2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "str"
+ },
+ "proxyauth1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/authentication",
+  "type": "flag"
+ },
+ "proxyauth2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/authentication",
+  "type": "flag"
+ },
+ "reconnectretry1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "int"
+ },
+ "reconnectretry2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "int"
+ },
+ "regexflag": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "Options/flags",
+  "type": "str"
+ },
+ "regexmess": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "Options/messages",
+  "type": "str"
+ },
+ "regextrans2": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "str"
+ },
+ "releasecheck": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/behavior",
+  "type": "flag"
+ },
+ "resyncflags": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/flags",
+  "type": "flag"
+ },
+ "resynclabels": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/labels",
+  "type": "flag"
+ },
+ "sanitize": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "search": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/dates",
+  "type": "str"
+ },
+ "search1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/dates",
+  "type": "str"
+ },
+ "search2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/dates",
+  "type": "str"
+ },
+ "sep1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "str"
+ },
+ "sep2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "str"
+ },
+ "showpasswords": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/credentials",
+  "type": "flag"
+ },
+ "sigexit": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "str"
+ },
+ "sigignore": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "str"
+ },
+ "sigreconnect": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "str"
+ },
+ "skipcrossduplicates": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/messages",
+  "type": "flag"
+ },
+ "skipemptyfolders": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "flag"
+ },
+ "skipheader": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "str"
+ },
+ "skipmess": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "Options/messages",
+  "type": "str"
+ },
+ "skipsize": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "split1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "int"
+ },
+ "split2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "int"
+ },
+ "ssl1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/encryption",
+  "type": "flag"
+ },
+ "ssl2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/encryption",
+  "type": "flag"
+ },
+ "sslargs1": {
+  "multi": false,
+  "origin": "help",
+  "section": "Options/encryption",
+  "type": "str"
+ },
+ "sslargs2": {
+  "multi": false,
+  "origin": "help",
+  "section": "Example",
+  "type": "str"
+ },
+ "sslcheck": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "subfolder1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "str"
+ },
+ "subfolder2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "str"
+ },
+ "subscribe": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "flag"
+ },
+ "subscribeall": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "flag"
+ },
+ "subscribed": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/folders",
+  "type": "flag"
+ },
+ "syncacls": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/miscellaneous",
+  "type": "flag"
+ },
+ "syncduplicates": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/dates",
+  "type": "flag"
+ },
+ "syncflagsaftercopy": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "syncinternaldates": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/dates",
+  "type": "flag"
+ },
+ "synclabels": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/labels",
+  "type": "flag"
+ },
+ "tail": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "tests": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/debugging",
+  "type": "flag"
+ },
+ "testsdebug": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "testslive": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/debugging",
+  "type": "flag"
+ },
+ "testslive2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "testslive6": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/debugging",
+  "type": "flag"
+ },
+ "testsunit": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "str"
+ },
+ "timeout": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flo"
+ },
+ "timeout1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/behavior",
+  "type": "flo"
+ },
+ "timeout2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/behavior",
+  "type": "flo"
+ },
+ "tls1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/encryption",
+  "type": "flag"
+ },
+ "tls2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/encryption",
+  "type": "flag"
+ },
+ "tmpdir": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/tmp",
+  "type": "str"
+ },
+ "truncmess": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/messages",
+  "type": "int"
+ },
+ "trylogin": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "uid1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "uid2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "uidexpunge2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "usecache": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/dates",
+  "type": "flag"
+ },
+ "useheader": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "Options/dates",
+  "type": "str"
+ },
+ "user1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/credentials",
+  "type": "str"
+ },
+ "user2": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/credentials",
+  "type": "str"
+ },
+ "useuid": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/dates",
+  "type": "flag"
+ },
+ "var": {
+  "multi": true,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "str"
+ },
+ "version": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/behavior",
+  "type": "flag"
+ },
+ "wholeheaderifneeded": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "hidden",
+  "type": "flag"
+ },
+ "yahoo1": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/specific",
+  "type": "flag"
+ },
+ "yahoo1big": {
+  "multi": false,
+  "origin": "getoptions",
+  "section": "Options/specific",
+  "type": "flag"
+ }
+}
