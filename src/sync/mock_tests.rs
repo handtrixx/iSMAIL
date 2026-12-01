@@ -1,0 +1,157 @@
+//! End-to-end tests against a scripted mini IMAP server: the client and the
+//! sync loop must speak real protocol. Two connections to the same mock:
+//! the first plays the source (2 messages, Message-ID m1@x), the second the
+//! destination (2 different messages, d1@x) so the copy path runs.
+
+use super::*;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+const MSG: &str = "From: a@x\r\nSubject: t\r\n\r\nhello\r\n";
+
+fn handle_conn(sock: TcpStream, appended: Arc<AtomicUsize>, is_dst: bool) -> std::io::Result<()> {
+    let mut reader = BufReader::new(sock.try_clone()?);
+    let mut w = sock;
+    w.write_all(b"* OK IMAP4rev1 mock\r\n")?;
+    let mid = if is_dst { "<d1@x>" } else { "<m1@x>" };
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line)? == 0 {
+            return Ok(());
+        }
+        let Some(tag) = line.split_whitespace().next().map(str::to_string) else { continue };
+        let up = line.to_uppercase();
+        if up.contains("CAPABILITY") {
+            w.write_all(b"* CAPABILITY IMAP4rev1 STARTTLS LITERAL+\r\n")?;
+            w.write_all(format!("{tag} OK\r\n").as_bytes())?;
+        } else if up.contains("LOGIN") {
+            w.write_all(format!("{tag} OK LOGIN ok\r\n").as_bytes())?;
+        } else if up.contains("LIST") {
+            w.write_all(b"* LIST (\\HasNoChildren) \".\" \"INBOX\"\r\n")?;
+            w.write_all(format!("{tag} OK\r\n").as_bytes())?;
+        } else if up.contains("SELECT") {
+            w.write_all(b"* 2 EXISTS\r\n")?;
+            w.write_all(format!("{tag} OK SELECT\r\n").as_bytes())?;
+        } else if up.contains("UID SEARCH") {
+            w.write_all(b"* SEARCH 11 12\r\n")?;
+            w.write_all(format!("{tag} OK\r\n").as_bytes())?;
+        } else if up.contains("FETCH") && up.contains("HEADER.FIELDS") {
+            let hdr = format!("Message-ID: {mid}\r\n\r\n");
+            w.write_all(format!(
+                "* 1 FETCH (UID 11 FLAGS (\\Seen) INTERNALDATE \"01-Dec-2026 10:00:00 +0100\" RFC822.SIZE {} BODY[HEADER.FIELDS (MESSAGE-ID)] {{{}}}\r\n",
+                MSG.len(), hdr.len()
+            ).as_bytes())?;
+            w.write_all(hdr.as_bytes())?;
+            w.write_all(format!("{tag} OK\r\n").as_bytes())?;
+        } else if up.contains("FETCH") {
+            w.write_all(format!("* 1 FETCH {{{}}}\r\n", MSG.len()).as_bytes())?;
+            w.write_all(MSG.as_bytes())?;
+            w.write_all(format!("{tag} OK\r\n").as_bytes())?;
+        } else if up.contains("APPEND") {
+            // literal announced at end of command line: "{N}"
+            let n: usize = line
+                .trim()
+                .rsplit('{')
+                .next()
+                .unwrap()
+                .trim_end_matches('}')
+                .parse()
+                .unwrap();
+            let mut buf = vec![0u8; n + 2];
+            reader.read_exact(&mut buf)?;
+            appended.fetch_add(1, Ordering::SeqCst);
+            w.write_all(format!("{tag} OK [APPENDUID 1 99] Appended\r\n").as_bytes())?;
+        } else if up.contains("STORE") || up.contains("EXPUNGE") || up.contains("CREATE") {
+            w.write_all(format!("{tag} OK\r\n").as_bytes())?;
+        } else if up.contains("LOGOUT") {
+            w.write_all(b"* BYE\r\n")?;
+            w.write_all(format!("{tag} OK\r\n").as_bytes())?;
+            return Ok(());
+        } else {
+            w.write_all(format!("{tag} OK\r\n").as_bytes())?;
+        }
+    }
+}
+
+fn spawn_mock() -> (u16, Arc<AtomicUsize>) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let appended = Arc::new(AtomicUsize::new(0));
+    let a = appended.clone();
+    std::thread::spawn(move || {
+        for i in 0..2u8 {
+            if let Ok((s, _)) = l.accept() {
+                let a2 = a.clone();
+                std::thread::spawn(move || {
+                    let _ = handle_conn(s, a2, i == 1);
+                });
+            }
+        }
+    });
+    (port, appended)
+}
+
+fn cfg(port: u16) -> Config {
+    Config {
+        h1: "127.0.0.1".into(), p1: port, u1: "u".into(), pw1: "p".into(), tls1: false,
+        h2: "127.0.0.1".into(), p2: port, u2: "u".into(), pw2: "p".into(), tls2: false,
+        dry: false, delete1: false,
+        folders_only: vec![], exclude: vec![], f1f2: vec![], regextrans2: vec![],
+    }
+}
+
+#[test]
+fn e2e_copies_two_messages_with_appenduid() {
+    let (port, appended) = spawn_mock();
+    let mut out = String::new();
+    let n = run(&cfg(port), &mut out).expect("sync runs");
+    assert_eq!(n, 2, "two copies: {out}");
+    assert_eq!(appended.load(Ordering::SeqCst), 2);
+    assert!(out.contains("Copy #1 from INBOX (UID 11) to INBOX"), "{out}");
+    assert!(out.contains("Copy #2 from INBOX (UID 12) to INBOX"), "{out}");
+}
+
+#[test]
+fn dry_plan_output() {
+    let (port, _appended) = spawn_mock();
+    let mut c = cfg(port);
+    c.dry = true;
+    c.delete1 = true;
+    let mut out = String::new();
+    let n = run(&c, &mut out).expect("dry runs");
+    assert_eq!(n, 0);
+    assert!(out.contains("Folder INBOX -> INBOX: 2 messages"), "{out}");
+    assert!(out.contains("--delete1"), "{out}");
+    assert_eq!(_appended.load(Ordering::SeqCst), 0, "dry never appends");
+}
+
+#[test]
+fn folder_mapping() {
+    let mut c = cfg(0);
+    c.f1f2 = vec!["INBOX:INBOX2".to_string()];
+    assert_eq!(map_folder("INBOX", &c), "INBOX2");
+    c.f1f2.clear();
+    c.regextrans2 = vec!["s/Archiv/Archive/".to_string()];
+    assert_eq!(map_folder("Archiv/2024", &c), "Archive/2024");
+}
+
+#[test]
+fn gmail_preset_expands() {
+    let p = crate::options::parse(&[
+        "--gmail1".to_string(),
+        "--host2".to_string(), "x".to_string(),
+    ])
+    .unwrap();
+    let c = config_from(&p);
+    assert_eq!(c.h1, "imap.gmail.com");
+    assert_eq!(c.p1, 993);
+    assert!(c.tls1);
+}
+
+#[test]
+fn message_id_extraction() {
+    let h = b"Message-ID: <ABC@Example>\r\nDate: x\r\n";
+    assert_eq!(message_id(h).as_deref(), Some("<abc@example>"));
+}

@@ -22,21 +22,30 @@ Exit codes verified live against the production binary:
 | `--help` / `--version` | 0 |
 | unknown option | **64** |
 | missing credentials | **101** |
-| (iSMAIL) valid line, engine not implemented yet | 1 |
+| sync OK | **0** |
+| sync/protocol/auth failure | **1** |
 
 ## Phases (tracker #100)
 
-1. ✅ CLI contract + parser (this crate, `src/options.rs`) + test harness
+1. ✅ CLI contract + parser (`src/options.rs`) + test harness
 2. ✅ evaluation: vandelay replaces the *migration* role but is not
    imapsync-compatible; jmap-client (Apache-2.0) usable for the Stalwart side
-3. ⏳ IMAP engine (UID sync, COPYAPPEND/APPENDUID, SSL/STARTTLS), XOAUTH2 for
-   Gmail/iCloud, `--gmail1` etc. presets
-4. ⏳ parity runs against the four production mailboxes, side-by-side with Perl
-   imapsync until results are identical, then swap
-5. ⏳ re-scope tracker #63
+3. ✅ engine core: `src/imap.rs` (sync IMAP client, rustls + webpki-roots —
+   pure Rust, static-friendly) + `src/sync.rs` (folder automap / f1f2 /
+   regextrans2, include/exclude, Message-ID dedup, APPEND with
+   INTERNALDATE+flags, APPENDUID, `--delete1`, gmail/office presets)
+   - verified: mock-server e2e (copies, APPENDUID, dry never appends) and
+     live TLS handshake vs mail.handtrixxx.com:993 (LOGIN rejection of dummy
+     creds proves the full protocol path)
+4. ⏳ hardening: XOAUTH2 token plumbing (Gmail needs an OAuth client;
+   production uses app passwords today), COPYAPPEND same-server path,
+   post-copy flag resync, regex `--exclude` (v1 is substring), log format
+5. ⏳ parity runs on the **host** (sandbox cannot reach gmail:993),
+   side-by-side `--dry` with Perl imapsync until plans match, then swap
+6. ⏳ re-scope tracker #63
 
 ## Checks
 
 ```sh
-cargo test    # contract + production command lines parse identically
+cargo test    # 17 tests: contract, production lines, mock-server e2e
 ```

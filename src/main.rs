@@ -1,12 +1,12 @@
 //! iSMAIL - Rust rewrite of imapsync with 100% CLI compatibility.
-//! Phase 1: CLI contract (parse + exit codes). The sync engine lands in later
-//! phases (see tracker homelab/tracker#100). Until then a fully valid sync
-//! invocation exits 1 (permanent failure in imapsync semantics), never 0.
+//! Phases: CLI contract (done), engine core (this), XOAUTH2+presets, parity.
+//! See tracker homelab/tracker#100.
 
+mod imap;
 mod options;
+mod sync;
 
-const EXIT_OK: i32 = 0;
-const EXIT_NOT_IMPLEMENTED: i32 = 1;
+const EXIT_FAIL: i32 = 1; // sync failed (imapsync: permanent failure)
 const EXIT_USAGE: i32 = 64; // imapsync 2.326: unknown option -> 64 (verified live)
 const EXIT_CONFIG: i32 = 101; // imapsync 2.326: missing credentials -> 101 (verified live)
 
@@ -14,8 +14,8 @@ fn main() {
     let raw: Vec<String> = std::env::args().skip(1).collect();
 
     if raw.iter().any(|a| a == "--version" || a == "--modulesversion") {
-        println!("iSMAIL 0.1.0 (CLI contract: {} imapsync 2.326 spellings)", options::contract().len());
-        std::process::exit(EXIT_OK);
+        println!("iSMAIL 0.2.0 (CLI contract: {} imapsync 2.326 spellings)", options::contract().len());
+        std::process::exit(0);
     }
     if raw.iter().any(|a| a == "--help" || a == "--helpdebug") {
         println!(
@@ -23,7 +23,7 @@ fn main() {
              Usage: ismail --host1 H1 --user1 U1 --password1 P1 --host2 H2 --user2 U2 --password2 P2 [options]\n\
              Full compatibility option list: see spec/flags.json (extracted from imapsync 2.326)."
         );
-        std::process::exit(EXIT_OK);
+        std::process::exit(0);
     }
 
     // expand --optionsfile entries like imapsync's GetOptionsFromString
@@ -72,12 +72,21 @@ fn main() {
         std::process::exit(EXIT_CONFIG);
     }
 
-    println!(
-        "iSMAIL: command line accepted ({} value options, {} list options, {} flags).",
-        parsed.values.len(),
-        parsed.lists.len(),
-        parsed.flags.len()
-    );
-    println!("iSMAIL: sync engine not implemented yet - see homelab/tracker#100 (phases: engine, XOAUTH2, parity).");
-    std::process::exit(EXIT_NOT_IMPLEMENTED);
+    let cfg = sync::config_from(&parsed);
+    let mut out = String::new();
+    let code = match sync::run(&cfg, &mut out) {
+        Ok(n) => {
+            println!("{out}");
+            println!("iSMAIL: sync finished, {n} message(s) copied.");
+            0
+        }
+        Err(e) => {
+            if !out.is_empty() {
+                println!("{out}");
+            }
+            eprintln!("iSMAIL: {e}");
+            EXIT_FAIL
+        }
+    };
+    std::process::exit(code);
 }
