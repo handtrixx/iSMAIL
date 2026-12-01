@@ -4,7 +4,10 @@
 
 mod imap;
 mod options;
+mod report;
 mod sync;
+
+pub const VERSION: &str = "0.3.0";
 
 const EXIT_FAIL: i32 = 1; // sync failed (imapsync: permanent failure)
 const EXIT_USAGE: i32 = 64; // imapsync 2.326: unknown option -> 64 (verified live)
@@ -14,7 +17,7 @@ fn main() {
     let raw: Vec<String> = std::env::args().skip(1).collect();
 
     if raw.iter().any(|a| a == "--version" || a == "--modulesversion") {
-        println!("iSMAIL 0.2.0 (CLI contract: {} imapsync 2.326 spellings)", options::contract().len());
+        println!("iSMAIL {VERSION} (CLI contract: {} imapsync 2.326 spellings)", options::contract().len());
         std::process::exit(0);
     }
     if raw.iter().any(|a| a == "--help" || a == "--helpdebug") {
@@ -75,15 +78,14 @@ fn main() {
     let cfg = sync::config_from(&parsed);
     let mut out = String::new();
     let code = match sync::run(&cfg, &mut out) {
-        Ok(n) => {
+        Ok(_stats) => {
+            report::exit_line(&mut out, 0);
             println!("{out}");
-            println!("iSMAIL: sync finished, {n} message(s) copied.");
             0
         }
         Err(e) => {
-            if !out.is_empty() {
-                println!("{out}");
-            }
+            report::exit_line(&mut out, EXIT_FAIL);
+            println!("{out}");
             eprintln!("iSMAIL: {e}");
             EXIT_FAIL
         }

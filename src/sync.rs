@@ -69,6 +69,24 @@ pub fn config_from(p: &Parsed) -> Config {
     cfg
 }
 
+/// imapsync --automap: a source folder with a special-use flag maps to the
+/// destination folder carrying the same flag (first one in LIST order,
+/// matching imapsync's "already assigned" behaviour).
+pub fn automap_special(src_flags: &[String], dst_folders: &[(Vec<String>, String)]) -> Option<String> {
+    for flag in ["\\sent", "\\trash", "\\drafts", "\\junk"] {
+        if !src_flags.iter().any(|f| f.eq_ignore_ascii_case(flag)) {
+            continue;
+        }
+        if let Some((_, name)) = dst_folders
+            .iter()
+            .find(|(fl, _)| fl.iter().any(|f| f.eq_ignore_ascii_case(flag)))
+        {
+            return Some(name.clone());
+        }
+    }
+    None
+}
+
 /// Map a source folder to its destination name: explicit --f1f2 pairs
 /// ("src:dst"), then --regextrans2 s/x/y/ substitutions, else identity (automap).
 pub fn map_folder(f1: &str, cfg: &Config) -> String {
@@ -150,70 +168,131 @@ fn connect(host: &str, port: u16, user: &str, pw: &str, token: Option<&str>, tls
     Ok(c)
 }
 
-/// Plan (dry) or execute the sync. Returns number of messages copied.
-pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<usize> {
+/// Plan (dry) or execute the sync, emitting an imapsync-2.326-style transcript
+/// (spec/log-format-imapsync.md). Returns the run statistics.
+pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<crate::report::Stats> {
+    let t0 = std::time::Instant::now();
+    let start_wall = crate::report::now_wall();
+    crate::report::preamble(out, cfg, crate::options::contract().len());
     let mut src = connect(&cfg.h1, cfg.p1, &cfg.u1, &cfg.pw1, cfg.tok1.as_deref(), cfg.tls1)?;
     let mut dst = connect(&cfg.h2, cfg.p2, &cfg.u2, &cfg.pw2, cfg.tok2.as_deref(), cfg.tls2)?;
-    let f1s = selected_folders(src.list_all()?, cfg);
-    let known2: std::collections::HashSet<String> = dst.list_all()?.into_iter().collect();
-    let mut copied = 0usize;
-    for f1 in &f1s {
-        let f2 = map_folder(f1, cfg);
-        src.select(f1)?;
+    let src_folders = src.list()?;
+    let dst_folders = dst.list()?;
+    crate::report::folders_listing(out, "Host1: folders list:", &src_folders);
+    crate::report::folders_listing(out, "Host2: folders list:", &dst_folders);
+    let src_folder_flags = src_folders.clone();
+    let dst_folders_list = dst_folders.clone();
+    let f1s = selected_folders(src_folders.into_iter().map(|(_, n)| n).collect(), cfg);
+    let known2: std::collections::HashSet<String> = dst_folders.iter().map(|(_, n)| n.clone()).collect();
+    let mut s = crate::report::Stats {
+        folders_total: f1s.len(), folders_synced: 0, transferred: 0, skipped: 0,
+        dup1: 0, dup2: 0, void1: 0, void2: 0, not_in_h1: 0, deleted1: 0, deleted2: 0,
+        bytes_xfer: 0, bytes_skip: 0, biggest: 0, secs: 0.0,
+        start_wall, end_wall: String::new(),
+    };
+    let n = f1s.len();
+    let src_flags: std::collections::HashMap<String, Vec<String>> =
+        src_folder_flags.into_iter().map(|(fl, n)| (n, fl)).collect();
+    for (i, f1) in f1s.iter().enumerate() {
+        let f2 = {
+            let m = map_folder(f1, cfg);
+            if m == *f1 {
+                // identity mapping: let special-use automap override (imapsync does)
+                automap_special(src_flags.get(f1).map(Vec::as_slice).unwrap_or(&[]), &dst_folders_list)
+                    .unwrap_or(m)
+            } else {
+                m
+            }
+        };
+        crate::report::folder_header(out, i + 1, n, f1, &f2);
+        let n1 = src.select(f1)?;
         let uids = src.uid_search_all()?;
-        if !known2.contains(&f2) {
-            let _ = writeln!(out, "Folder {f2} would be created");
-        }
         // destination index (also in dry: the plan must match what a real run
         // would do - this is what we diff against Perl imapsync --dry output)
-        let dest_msgids = if known2.contains(&f2) {
-            dst.select(&f2)?;
-            header_index(&mut dst)?
+        let mut dest_msgids: std::collections::HashSet<String> = Default::default();
+        let mut n2 = 0u64;
+        if known2.contains(&f2) {
+            n2 = dst.select(&f2)?;
+            let (set, voids, dups) = header_index(&mut dst)?;
+            dest_msgids = set;
+            s.void2 += voids;
+            s.dup2 += dups;
         } else {
+            let _ = writeln!(out, "Host2: folder [{f2}] doesn't exist, will be created{}",
+                if cfg.dry { " (not really since --dry mode)" } else { "" });
             if !cfg.dry {
                 dst.create(&f2)?;
-                dst.select(&f2)?;
+                n2 = dst.select(&f2)?;
             }
-            Default::default()
-        };
+        }
+        crate::report::folder_counts(out, f1, n1, &f2, n2);
+        let mut matched = 0usize;
+        let mut seen_src: std::collections::HashSet<String> = Default::default();
         for uid in uids {
             let meta = src.uid_fetch_meta(uid)?;
             let mid = meta.header.as_deref()
                 .and_then(|h| message_id(h))
                 .unwrap_or_default();
-            if !mid.is_empty() && dest_msgids.contains(&mid) {
-                continue; // already synced, no duplicates
+            if !mid.is_empty() && !seen_src.insert(mid.clone()) {
+                s.dup1 += 1; // duplicate Message-ID within host1
             }
-            copied += 1;
-            let _ = writeln!(out, "Copy #{copied} from {f1} (UID {uid}) to {f2}");
+            if mid.is_empty() {
+                // imapsync ignores messages with no usable Message-ID header
+                s.void1 += 1;
+                continue;
+            }
+            if dest_msgids.contains(&mid) {
+                matched += 1;
+                s.skipped += 1;
+                s.dup2 += 1;
+                let _ = writeln!(out, "Host2: msguid [{mid}] found in both folders: [{f1}] and [{f2}], not copied");
+                continue;
+            }
+            s.transferred += 1;
+            let _ = writeln!(out, "Copy #{} from {f1} (UID {uid}) to {f2}", s.transferred);
             if cfg.dry {
                 continue;
             }
             let body = src.uid_fetch_body(uid)?;
+            s.bytes_xfer += body.len() as u64;
+            s.biggest = s.biggest.max(body.len() as u64);
             dst.append(&f2, &body, &meta.flags, &meta.internaldate)?;
             if cfg.delete1 {
                 src.uid_store(uid, "+FLAGS", &["\\Deleted".to_string()])?;
                 src.expunge()?;
+                s.deleted1 += 1;
             }
         }
+        s.not_in_h1 += n2 as usize - matched.min(n2 as usize);
+        s.folders_synced += 1;
     }
     src.logout()?;
     dst.logout()?;
-    Ok(copied)
+    s.secs = t0.elapsed().as_secs_f64();
+    s.end_wall = crate::report::now_wall();
+    crate::report::stats(out, &s, cfg);
+    Ok(s)
 }
 
 /// Message-ID set of every message in the currently selected destination folder.
-fn header_index(c: &mut Imap) -> std::io::Result<std::collections::HashSet<String>> {
+/// Message-ID set + counts of headerless and duplicate-message-id messages
+/// (imapsync's "void (noheader)" and "duplicates" per folder).
+fn header_index(c: &mut Imap) -> std::io::Result<(std::collections::HashSet<String>, usize, usize)> {
     let mut set = std::collections::HashSet::new();
+    let mut voids = 0usize;
+    let mut dups = 0usize;
     for uid in c.uid_search_all()? {
         let m = c.uid_fetch_meta(uid)?;
-        if let Some(h) = m.header.as_deref() {
-            if let Some(id) = message_id(h) {
-                set.insert(id);
+        match m.header.as_deref().and_then(message_id) {
+            Some(id) => {
+                if !set.insert(id) {
+                    dups += 1;
+                }
             }
+            None => voids += 1,
         }
     }
-    Ok(set)
+    Ok((set, voids, dups))
 }
 
 fn message_id(header: &[u8]) -> Option<String> {

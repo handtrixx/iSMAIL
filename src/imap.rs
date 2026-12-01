@@ -194,7 +194,8 @@ impl Imap {
         Ok(())
     }
 
-    pub fn list_all(&mut self) -> std::io::Result<Vec<String>> {
+    /// (flags, name) for every selectable folder (\Noselect containers dropped).
+    pub fn list(&mut self) -> std::io::Result<Vec<(Vec<String>, String)>> {
         let r = self.command(r#"LIST "" *"#)?;
         let mut out = Vec::new();
         for l in r.lines {
@@ -205,11 +206,15 @@ impl Imap {
                     if flags.iter().any(|f| f.eq_ignore_ascii_case("\\noselect")) {
                         continue;
                     }
-                    out.push(name);
+                    out.push((flags, name));
                 }
             }
         }
         Ok(out)
+    }
+
+    pub fn list_all(&mut self) -> std::io::Result<Vec<String>> {
+        Ok(self.list()?.into_iter().map(|(_, n)| n).collect())
     }
 
     pub fn uid_search_all(&mut self) -> std::io::Result<Vec<u64>> {

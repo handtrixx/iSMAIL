@@ -108,11 +108,15 @@ fn cfg(port: u16) -> Config {
 fn e2e_copies_two_messages_with_appenduid() {
     let (port, appended) = spawn_mock();
     let mut out = String::new();
-    let n = run(&cfg(port), &mut out).expect("sync runs");
-    assert_eq!(n, 2, "two copies: {out}");
+    let s = run(&cfg(port), &mut out).expect("sync runs");
+    assert_eq!(s.transferred, 2, "two copies: {out}");
     assert_eq!(appended.load(Ordering::SeqCst), 2);
     assert!(out.contains("Copy #1 from INBOX (UID 11) to INBOX"), "{out}");
     assert!(out.contains("Copy #2 from INBOX (UID 12) to INBOX"), "{out}");
+    // transcript sections present (log parity target 1)
+    assert!(out.contains("++++ Statistics"), "{out}");
+    assert!(out.contains("Messages transferred"), "{out}");
+    assert!(out.contains("Detected 0 errors"), "{out}");
 }
 
 #[test]
@@ -122,8 +126,8 @@ fn dry_plan_output() {
     c.dry = true;
     c.delete1 = true;
     let mut out = String::new();
-    let n = run(&c, &mut out).expect("dry runs");
-    assert_eq!(n, 2, "dry counts the plan: {out}");
+    let s = run(&c, &mut out).expect("dry runs");
+    assert_eq!(s.transferred, 2, "dry counts the plan: {out}");
     assert!(out.contains("Copy #1 from INBOX (UID 11) to INBOX"), "{out}");
     assert!(out.contains("Copy #2 from INBOX (UID 12) to INBOX"), "{out}");
     assert_eq!(_appended.load(Ordering::SeqCst), 0, "dry never appends");
@@ -181,6 +185,23 @@ fn ssl_flag_sets_default_port_like_perl() {
     ]))
     .unwrap();
     assert_eq!(config_from(&p2).p1, 143);
+}
+
+#[test]
+fn special_use_automap() {
+    let dst = vec![
+        (vec!["\\Trash".to_string()], "Deleted Items".to_string()),
+        (vec!["\\Sent".to_string()], "Sent Items".to_string()),
+        (vec!["\\HasNoChildren".to_string()], "Archive".to_string()),
+    ];
+    assert_eq!(
+        automap_special(&["\\HasNoChildren".into(), "\\Sent".into()], &dst).as_deref(),
+        Some("Sent Items")
+    );
+    assert_eq!(
+        automap_special(&["\\HasNoChildren".into()], &dst).as_deref(),
+        None // no special flag -> identity mapping stays
+    );
 }
 
 #[test]
