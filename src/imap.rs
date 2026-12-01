@@ -142,13 +142,20 @@ impl Imap {
         Ok(())
     }
 
+    /// RFC 2971 client identification. GMX/1&1 answer "NO Unsafe Login" to
+    /// LOGIN for clients that never send ID; servers without the capability
+    /// reply BAD, which must be ignored.
+    pub fn send_id(&mut self) {
+        let _ = self.command(r#"ID ("name" "iSMAIL" "version" "0.2.0")"#);
+    }
+
     pub fn login(&mut self, user: &str, pass: &str) -> std::io::Result<()> {
         let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
         let r = self.command(&format!("LOGIN \"{}\" \"{}\"", esc(user), esc(pass)))?;
         if r.status != "OK" {
             return Err(std::io::Error::other(format!(
-                "LOGIN failed: {}",
-                r.lines.last().cloned().unwrap_or_default()
+                "LOGIN failed: {} {}",
+                r.status, r.status_text
             )));
         }
         Ok(())

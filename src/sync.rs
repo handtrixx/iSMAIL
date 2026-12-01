@@ -142,6 +142,7 @@ fn connect(host: &str, port: u16, user: &str, pw: &str, token: Option<&str>, tls
             return Err(std::io::Error::other(format!("{host}: no STARTTLS capability and port is not 993")));
         }
     }
+    c.send_id(); // GMX insists on RFC 2971 ID before LOGIN ("Unsafe Login" otherwise)
     match token {
         Some(tok) => c.authenticate_xoauth2(user, tok)?,
         None => c.login(user, pw)?,
