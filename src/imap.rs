@@ -192,7 +192,12 @@ impl Imap {
         let mut out = Vec::new();
         for l in r.lines {
             if let Some(rest) = l.strip_prefix("* LIST ") {
-                if let Some(name) = parse_list_name(rest) {
+                if let Some((flags, name)) = parse_list(rest) {
+                    // imapsync never syncs into \Noselect containers (e.g. Gmail's
+                    // "[Google Mail]" root, which answers SELECT with NO).
+                    if flags.iter().any(|f| f.eq_ignore_ascii_case("\\noselect")) {
+                        continue;
+                    }
                     out.push(name);
                 }
             }
@@ -303,20 +308,85 @@ fn trailing_literal_len(line: &str) -> Option<usize> {
     inner.parse().ok()
 }
 
-fn parse_list_name(rest: &str) -> Option<String> {
-    // (\HasNoChildren) "/" "Folder Name"  |  unquoted name
-    let mut it = rest.splitn(3, " ");
-    it.next()?; // flags
-    it.next()?; // delimiter
-    let name = it.next()?.trim();
-    let name = name.trim_start();
-    if let Some(n) = name.strip_prefix('"').and_then(|n| n.strip_suffix('"')) {
-        Some(n.to_string())
-    } else if name.starts_with('(') {
-        None
-    } else {
-        Some(name.to_string())
+/// Parse one LIST response tail: `(\HasChildren \Noselect) "/" "[Google Mail]"`.
+/// Flags may contain spaces, so whitespace-split is wrong - scan instead:
+/// flags `(...)`, delimiter (quoted | NIL | literal), name (quoted | literal{N}).
+/// Returns (flags, name).
+fn parse_list(rest: &str) -> Option<(Vec<String>, String)> {
+    let b: Vec<char> = rest.chars().collect();
+    let mut i = 0;
+    fn skip_ws(b: &[char], i: &mut usize) {
+        while *i < b.len() && b[*i].is_whitespace() {
+            *i += 1;
+        }
     }
+    // flags
+    skip_ws(&b, &mut i);
+    let mut flags = Vec::new();
+    if i < b.len() && b[i] == '(' {
+        let start = i + 1;
+        while i < b.len() && b[i] != ')' {
+            i += 1;
+        }
+        if i >= b.len() {
+            return None;
+        }
+        flags = b[start..i].iter().collect::<String>().split_whitespace().map(str::to_string).collect();
+        i += 1;
+    }
+    // read one token: quoted (with \ escapes), NIL word, or literal {N}
+    fn token(b: &[char], i: &mut usize) -> Option<String> {
+        skip_ws(b, i);
+        if *i >= b.len() {
+            return None;
+        }
+        match b[*i] {
+            '"' => {
+                *i += 1;
+                let mut s = String::new();
+                while *i < b.len() && b[*i] != '"' {
+                    if b[*i] == '\\' && *i + 1 < b.len() {
+                        *i += 1;
+                    }
+                    s.push(b[*i]);
+                    *i += 1;
+                }
+                *i += 1; // closing quote
+                Some(s)
+            }
+            '{' => {
+                let st = *i;
+                while *i < b.len() && b[*i] != '}' {
+                    *i += 1;
+                }
+                let n: usize = b[st + 1..*i].iter().collect::<String>().trim_end_matches('+').parse().ok()?;
+                *i += 1;
+                if b.get(*i).copied() == Some('\r') {
+                    *i += 1;
+                }
+                if b.get(*i).copied() == Some('\n') {
+                    *i += 1;
+                }
+                let end = (*i + n).min(b.len());
+                let s: String = b[*i..end].iter().collect();
+                *i = end;
+                Some(s)
+            }
+            _ => {
+                let st = *i;
+                while *i < b.len() && !b[*i].is_whitespace() {
+                    *i += 1;
+                }
+                Some(b[st..*i].iter().collect())
+            }
+        }
+    }
+    let _delim = token(&b, &mut i)?; // delimiter (or NIL) - not needed for name
+    let name = token(&b, &mut i)?;
+    if name.is_empty() {
+        return None;
+    }
+    Some((flags, name))
 }
 
 fn parse_fetch(s: &str) -> Option<FetchItem> {
@@ -365,12 +435,32 @@ mod tests {
     #[test]
     fn list_name_parsing() {
         assert_eq!(
-            parse_list_name(r#"(\HasNoChildren) "/" "INBOX""#).as_deref(),
-            Some("INBOX")
+            parse_list(r#"(\HasNoChildren) "/" "INBOX""#).map(|(_, n)| n),
+            Some("INBOX".to_string())
         );
         assert_eq!(
-            parse_list_name(r#"() "." "Archiv/2024""#).as_deref(),
-            Some("Archiv/2024")
+            parse_list(r#"() "." "Archiv/2024""#).map(|(_, n)| n),
+            Some("Archiv/2024".to_string())
+        );
+        // Gmail: flags group contains a SPACE (the production bug this parser had),
+        // and the \Noselect container must be identifiable from the flags.
+        let (flags, name) = parse_list(r#"(\HasChildren \Noselect) "/" "[Google Mail]""#).unwrap();
+        assert_eq!(name, "[Google Mail]");
+        assert!(flags.iter().any(|f| f.eq_ignore_ascii_case("\\noselect")));
+        // unquoted literal name + NIL delimiter
+        assert_eq!(
+            parse_list(r#"(\HasNoChildren) NIL INBOX"#).map(|(_, n)| n),
+            Some("INBOX".to_string())
+        );
+        // escaped quote inside a name
+        assert_eq!(
+            parse_list(r#"() "." "we\"ird""#).map(|(_, n)| n),
+            Some("we\"ird".to_string())
+        );
+        // modified-UTF7 name as Gmail sends it
+        assert_eq!(
+            parse_list(r#"(\Drafts \HasNoChildren) "/" "[Google Mail]/Entw&APw-rfe""#).map(|(_, n)| n),
+            Some("[Google Mail]/Entw&APw-rfe".to_string())
         );
     }
 
