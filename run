@@ -295,6 +295,10 @@ cmd_smoke() {
         check "app.wasm content-type" "application/wasm" "$ct"
         [ "$(wc -c < "$dir/app.wasm")" -gt 50000 ] || die "  FAIL app.wasm suspiciously small"
         say "  ok   app.wasm embedded ($(wc -c < "$dir/app.wasm") bytes)"
+        local ct2; ct2="$(curl -s -o "$dir/tabler.min.css" -w '%{content_type}' "$base/tabler.min.css")"
+        check "tabler.min.css content-type" "text/css; charset=utf-8" "$ct2"
+        [ "$(wc -c < "$dir/tabler.min.css")" -gt 500000 ] || die "  FAIL vendored Tabler CSS suspiciously small"
+        say "  ok   tabler.min.css embedded ($(wc -c < "$dir/tabler.min.css") bytes)"
     fi
     stop
 

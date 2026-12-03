@@ -262,12 +262,15 @@ fn respond_bytes(
 
 // Embedded Leptos UI (feature ui): the wasm and glue are generated into wasm/
 // at build time (see Dockerfile / .gitea/workflows/ci.yml), the loader is
-// committed source. No JS source files exist in this repo.
+// committed source. No JS source files exist in this repo. The Tabler CSS the
+// dashboard is styled with is vendored under static/vendor/ (MIT, see the
+// license file there) - a prebuilt stylesheet, no Node toolchain involved.
 #[cfg(feature = "ui")]
 mod assets {
     pub const LOADER: &str = include_str!("../static/loader.html");
     pub const APP_JS: &str = include_str!("../wasm/ismail_ui.js");
     pub const APP_WASM: &[u8] = include_bytes!("../wasm/ismail_ui_bg.wasm");
+    pub const TABLER_CSS: &[u8] = include_bytes!("../static/vendor/tabler.min.css");
 }
 
 fn serve_static(stream: &mut TcpStream, path: &str) -> std::io::Result<()> {
@@ -288,6 +291,14 @@ fn serve_static(stream: &mut TcpStream, path: &str) -> std::io::Result<()> {
         }
         "/app.wasm" => {
             return respond_bytes(stream, "200 OK", "application/wasm", assets::APP_WASM)
+        }
+        "/tabler.min.css" => {
+            return respond_bytes(
+                stream,
+                "200 OK",
+                "text/css; charset=utf-8",
+                assets::TABLER_CSS,
+            )
         }
         _ => {}
     }
@@ -340,7 +351,12 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
 
     // static UI assets are public (see module docs): the login form is part of
     // the wasm app, and secrets never live in static bytes.
-    if method == "GET" && matches!(path.as_str(), "/" | "/index.html" | "/app.js" | "/app.wasm") {
+    if method == "GET"
+        && matches!(
+            path.as_str(),
+            "/" | "/index.html" | "/app.js" | "/app.wasm" | "/tabler.min.css"
+        )
+    {
         return serve_static(&mut stream, &path);
     }
 
@@ -898,6 +914,10 @@ mod tests {
                 ctype.starts_with("text/javascript") && clen > 100,
                 "glue js embedded"
             );
+            // vendored Tabler stylesheet (dashboard theme, v0.8) is embedded too
+            let (ctype, clen) = head_of(&addr, "/tabler.min.css");
+            assert!(ctype.starts_with("text/css"), "tabler css content-type");
+            assert!(clen > 500_000, "tabler.min.css embedded ({clen} bytes)");
         }
         #[cfg(not(feature = "ui"))]
         assert_eq!(code, 404, "no UI in --no-default-features build");

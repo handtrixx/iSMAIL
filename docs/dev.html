@@ -70,6 +70,16 @@ cargo build --release        # only now does the binary see the new UI</code></p
   <p>For pure engine work (<code>src/imap.rs</code>, sync logic, CLI parsing) use
   <code>--no-default-features</code> and skip the wasm dance entirely.</p>
 
+  <h2>Dashboard theme: vendored CSS, no Node</h2>
+  <p>The UI is styled with <b>Tabler 1.8.1</b> (MIT), vendored prebuilt at
+  <code>static/vendor/tabler.min.css</code> (+ <code>LICENSE.tabler</code>) and embedded via
+  <code>include_bytes!</code> — served at <code>/tabler.min.css</code>, linked from
+  <code>static/loader.html</code>, dark mode forced with <code>data-bs-theme="dark"</code>.
+  No Tabler/Bootstrap JavaScript is loaded; all interactivity is Leptos. Updating the pin is a
+  curl plus a version-comment touch:</p>
+  <pre><code>curl -sL -o static/vendor/tabler.min.css \
+  "https://cdn.jsdelivr.net/npm/@tabler/core@1.8.1/dist/css/tabler.min.css"</code></pre>
+
   <h2>Dev server</h2>
   <pre><code>./run dev            # does exactly the below, after building the wasm when needed
 ./target/release/ismail --serve --listen 127.0.0.1:8121 \
@@ -112,7 +122,7 @@ python3 scripts/osv-check.py  # supply-chain gate, see below
   <h2>Repo map</h2>
   <div class="grid">
     <div class="card"><b>src/</b><span>imapsync-compatible engine: <code>options.rs</code> (325 option spellings), <code>imap.rs</code> (client), <code>sync.rs</code> (parity logic), <code>report.rs</code> (transcript + exit codes), <code>api.rs</code> (HTTP API + gate), <code>auth.rs</code> (sessions + OIDC), <code>schedule.rs</code>, <code>secrets.rs</code>.</span></div>
-    <div class="card"><b>ui/</b><span>Leptos 0.8 full-Rust wasm frontend (<code>ismail-ui</code>); talks to the API with the session cookie — no token plumbing.</span></div>
+    <div class="card"><b>ui/</b><span>Leptos 0.8 full-Rust wasm frontend (<code>ismail-ui</code>); talks to the API with the session cookie — no token plumbing. Markup uses the classes of the vendored Tabler stylesheet (<code>static/vendor/</code>).</span></div>
     <div class="card"><b>docs/</b><span>this site; keep pages current when the contract changes.</span></div>
     <div class="card"><b>scripts/</b><span><code>osv-check.py</code> (+ allowlist), <code>e2e_seed.py</code>, option-spec generation. The <code>run</code> script at the repo root is the task runner described above.</span></div>
   </div>

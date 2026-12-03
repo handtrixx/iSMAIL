@@ -21,8 +21,12 @@
   </nav>
 
   <p>Point a browser at the server root (default <code>http://127.0.0.1:8120/</code>). The whole
-  UI is one page baked into the binary — no assets, no CDN. It talks to the same
-  <a href="api.html">HTTP API</a>, so anything you can do here you can script.</p>
+  UI is one page baked into the binary — no CDN, no external assets: even the stylesheet
+  (the vendored <b>Tabler</b> dashboard theme, MIT) is served from the same binary. It talks to
+  the same <a href="api.html">HTTP API</a>, so anything you can do here you can script.</p>
+  <p>The dashboard (v0.8) leads with stat cards — total runs, succeeded, failed/running, enabled
+  schedules — followed by the ad-hoc sync form, the schedule table and the run history with
+  status badges. Everything runs dark by default.</p>
 
   <h2>Sign in</h2>
   <p>The UI authenticates with a session cookie, never with the bearer token — a browser cannot

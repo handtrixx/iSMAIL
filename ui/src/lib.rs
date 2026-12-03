@@ -10,6 +10,11 @@
 //! shows the login view when the session is missing or expired. With neither a
 //! login nor a token configured the server is open: whoami reports open:true
 //! and the app renders straight away.
+//!
+//! Styling (v0.8): the markup uses the classes of the vendored Tabler 1.8.1
+//! stylesheet (static/vendor/tabler.min.css, MIT - served at /tabler.min.css,
+//! dark mode forced in loader.html). No Tabler/Bootstrap JS is loaded; all
+//! interactivity stays in Leptos.
 
 use gloo_net::http::Request;
 use leptos::either::Either;
@@ -143,13 +148,14 @@ fn fmt_ts(secs: i64) -> String {
         .into()
 }
 
-fn st_cls(r: &Run) -> &'static str {
+/// Tabler badge background for a run's state (v0.8 dashboard styling).
+fn st_badge(r: &Run) -> &'static str {
     if r.state != "done" {
-        "st-run"
+        "bg-yellow-lt"
     } else if r.exit == Some(0) {
-        "st-done0"
+        "bg-success-lt"
     } else {
-        "st-doneX"
+        "bg-danger-lt"
     }
 }
 
@@ -193,17 +199,83 @@ pub fn App() -> impl IntoView {
         });
     }
     view! {
-        <Header/>
-        <Show
-            when=move || api.authed.get()
-            fallback=move || view! { <LoginView/> }
-        >
-            <main>
-                <SyncSection/>
-                <SchedSection/>
-                <RunsSection/>
-            </main>
-        </Show>
+        <div class="page">
+            <div class="page-wrapper">
+                <Header/>
+                <div class="page-body">
+                    <div class="container-xl">
+                        <Show
+                            when=move || api.authed.get()
+                            fallback=move || view! { <LoginView/> }
+                        >
+                            <StatsRow/>
+                            <SyncSection/>
+                            <SchedSection/>
+                            <RunsSection/>
+                        </Show>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+}
+
+/// v0.8 dashboard stat cards: derived from the same signals the tables render,
+/// so the 15 s run poll refreshes them too (no extra requests).
+#[component]
+fn StatsRow() -> impl IntoView {
+    let a = use_context::<Api>().unwrap();
+    view! {
+        <div class="row row-cards mb-3">
+            <div class="col-sm-6 col-lg-3">
+                <div class="card">
+                    <div class="card-body">
+                        <div class="subheader">"runs total"</div>
+                        <div class="h1 mb-0 mt-1">{move || a.runs.get().len()}</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-sm-6 col-lg-3">
+                <div class="card">
+                    <div class="card-body">
+                        <div class="subheader">"succeeded"</div>
+                        <div class="h1 mb-0 mt-1 text-success">
+                            {move || a.runs.get().iter().filter(|r| r.state == "done" && r.exit == Some(0)).count()}
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-sm-6 col-lg-3">
+                <div class="card">
+                    <div class="card-body">
+                        <div class="subheader">"failed / running"</div>
+                        <div class="h1 mb-0 mt-1">
+                            <span class="text-danger">
+                                {move || a.runs.get().iter().filter(|r| r.state == "done" && r.exit != Some(0)).count()}
+                            </span>
+                            <span class="text-muted">" / "</span>
+                            <span class="text-yellow">
+                                {move || a.runs.get().iter().filter(|r| r.state != "done").count()}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-sm-6 col-lg-3">
+                <div class="card">
+                    <div class="card-body">
+                        <div class="subheader">"schedules enabled"</div>
+                        <div class="h1 mb-0 mt-1">
+                            {move || {
+                                let s = a.schedules.get();
+                                let en = s.iter().filter(|x| x.enabled).count();
+                                format!("{en} / {}", s.len())
+                            }}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
     }
 }
 
@@ -238,56 +310,67 @@ fn LoginView() -> impl IntoView {
     let (u, p) = (NodeRef::<Input>::new(), NodeRef::<Input>::new());
     let msg = RwSignal::new(String::new());
     view! {
-        <main class="login">
-            <section>
-                <h2>"sign in"</h2>
-                {move || if a.classic_on.get() {
-                        Either::Left(view! {
-                            <div class="grid">
-                                <input node_ref=u placeholder="username" prop:autocomplete="username"/>
-                                <input
-                                    type="password"
-                                    node_ref=p
-                                    placeholder="password"
-                                    prop:autocomplete="current-password"
-                                    on:keydown=move |ev| {
-                                        if ev.key() == "Enter" {
-                                            do_login(a, &u, &p, msg);
-                                        }
-                                    }
-                                />
-                                <button on:click=move |_| do_login(a, &u, &p, msg)>"login"</button>
-                            </div>
-                        })
-                    } else {
-                        Either::Right(view! { <div/> })
-                    }}
-                {move || if a.oidc_on.get() {
-                    Either::Left(view! {
-                        <p><a href="/api/oidc/start">"sign in with the identity provider"</a></p>
-                    })
-                } else {
-                    Either::Right(view! { <div/> })
-                }}
-                // neither form available: almost always a plain --serve without
-                // login flags (or a token-only server the browser can't use), so
-                // say so instead of leaving an empty card
-                {move || if !a.classic_on.get() && !a.oidc_on.get() {
-                    Either::Left(view! {
-                        <p class="msg">
-                            "No UI login is configured on this server. Start it with "
-                            <code>"--authuser <u> --authpassfile <f>"</code>
-                            " or the OIDC flags. A bearer token ("
-                            <code>"--apitoken"</code>
-                            ") authenticates scripts only - a browser cannot send it."
-                        </p>
-                    })
-                } else {
-                    Either::Right(view! { <div/> })
-                }}
-                <p class="msg">{move || msg.get()}</p>
-            </section>
-        </main>
+        <div class="row justify-content-center">
+            <div class="col col-md-8 col-lg-5">
+                <div class="card">
+                    <div class="card-body">
+                        <h2 class="card-title">"Sign in"</h2>
+                        {move || if a.classic_on.get() {
+                                Either::Left(view! {
+                                    <div class="mb-3">
+                                        <label class="form-label">"username"</label>
+                                        <input class="form-control" node_ref=u placeholder="username" prop:autocomplete="username"/>
+                                    </div>
+                                    <div class="mb-3">
+                                        <label class="form-label">"password"</label>
+                                        <input
+                                            class="form-control"
+                                            type="password"
+                                            node_ref=p
+                                            placeholder="password"
+                                            prop:autocomplete="current-password"
+                                            on:keydown=move |ev| {
+                                                if ev.key() == "Enter" {
+                                                    do_login(a, &u, &p, msg);
+                                                }
+                                            }
+                                        />
+                                    </div>
+                                    <button class="btn btn-primary w-100" on:click=move |_| do_login(a, &u, &p, msg)>"login"</button>
+                                })
+                            } else {
+                                Either::Right(view! { <div/> })
+                            }}
+                        {move || if a.oidc_on.get() {
+                            Either::Left(view! {
+                                <a href="/api/oidc/start" class="btn btn-azure w-100 mt-2">
+                                    "sign in with the identity provider"
+                                </a>
+                            })
+                        } else {
+                            Either::Right(view! { <div/> })
+                        }}
+                        // neither form available: almost always a plain --serve without
+                        // login flags (or a token-only server the browser can't use), so
+                        // say so instead of leaving an empty card
+                        {move || if !a.classic_on.get() && !a.oidc_on.get() {
+                            Either::Left(view! {
+                                <div class="alert alert-info mb-0">
+                                    "No UI login is configured on this server. Start it with "
+                                    <code>"--authuser <u> --authpassfile <f>"</code>
+                                    " or the OIDC flags. A bearer token ("
+                                    <code>"--apitoken"</code>
+                                    ") authenticates scripts only - a browser cannot send it."
+                                </div>
+                            })
+                        } else {
+                            Either::Right(view! { <div/> })
+                        }}
+                        <div class="text-muted mt-3">{move || msg.get()}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
     }
 }
 
@@ -319,25 +402,31 @@ fn Header() -> impl IntoView {
         });
     }
     view! {
-        <header>
-            <h1>"iSMAIL"</h1>
-            <span class="ver">{move || ver.get()}</span>
-            <span class="tok">
-                {move || if a.authed.get() {
-                    Either::Left(view! {
-                        <span class="who">{move || if a.open_on.get() { "open - no login".to_string() } else { a.me.get() }}</span>
-                        {move || if a.open_on.get() {
-                            Either::Right(view! { <span/> })
-                        } else {
+        <header class="navbar navbar-expand-md d-print-none">
+            <div class="container-xl">
+                <h1 class="navbar-brand mb-0 h1">
+                    "iSMAIL"
+                    <span class="badge bg-blue-lt ms-2 align-middle">{move || ver.get()}</span>
+                </h1>
+                <div class="navbar-nav flex-row order-md-last">
+                    <div class="d-flex align-items-center gap-2">
+                        {move || if a.authed.get() {
                             Either::Left(view! {
-                                <button on:click=do_logout>"logout"</button>
+                                <span class="text-muted">{move || if a.open_on.get() { "open - no login".to_string() } else { a.me.get() }}</span>
+                                {move || if a.open_on.get() {
+                                    Either::Right(view! { <span/> })
+                                } else {
+                                    Either::Left(view! {
+                                        <button class="btn btn-ghost-secondary btn-sm" on:click=do_logout>"logout"</button>
+                                    })
+                                }}
                             })
+                        } else {
+                            Either::Right(view! { <span/> })
                         }}
-                    })
-                } else {
-                    Either::Right(view! { <span/> })
-                }}
-            </span>
+                    </div>
+                </div>
+            </div>
         </header>
     }
 }
@@ -449,59 +538,105 @@ fn SyncSection() -> impl IntoView {
     };
 
     view! {
-        <section>
-            <h2>"Ad-hoc sync"</h2>
-            <div class="cols">
-                <div>
-                    <div class="grid">
-                        <div><label>"host1"</label><input node_ref=h1/></div>
-                        <div><label>"port1"</label><input node_ref=p1 placeholder="993"/></div>
-                        <div><label>"user1"</label><input node_ref=u1/></div>
-                        <div><label>"password1"</label><input node_ref=w1 type="password"/></div>
+        <div class="card mb-3">
+            <div class="card-header">
+                <h2 class="card-title">"Ad-hoc sync"</h2>
+            </div>
+            <div class="card-body">
+                <div class="row g-4">
+                    <div class="col-md-6">
+                        <h3 class="h6 text-uppercase text-muted mb-2">"source (host1)"</h3>
+                        <div class="row g-2">
+                            <div class="col-8 mb-2">
+                                <label class="form-label">"host1"</label>
+                                <input class="form-control" node_ref=h1/>
+                            </div>
+                            <div class="col-4 mb-2">
+                                <label class="form-label">"port1"</label>
+                                <input class="form-control" node_ref=p1 placeholder="993"/>
+                            </div>
+                            <div class="col-6 mb-2">
+                                <label class="form-label">"user1"</label>
+                                <input class="form-control" node_ref=u1/>
+                            </div>
+                            <div class="col-6 mb-2">
+                                <label class="form-label">"password1"</label>
+                                <input class="form-control" node_ref=w1 type="password"/>
+                            </div>
+                        </div>
+                        <div class="d-flex gap-3 mt-2">
+                            <label class="form-check">
+                                <input class="form-check-input" type="checkbox" checked=move || ssl1.get() on:change=move |ev| ssl1.set(event_target_checked(&ev))/>
+                                <span class="form-check-label">"ssl1"</span>
+                            </label>
+                            <label class="form-check">
+                                <input class="form-check-input" type="checkbox" on:change=move |ev| gmail1.set(event_target_checked(&ev))/>
+                                <span class="form-check-label">"gmail1"</span>
+                            </label>
+                        </div>
                     </div>
-                    <div class="chk">
-                        <input type="checkbox" checked=move || ssl1.get() on:change=move |ev| ssl1.set(event_target_checked(&ev))/>
-                        <span>"ssl1"</span>
-                        <input type="checkbox" on:change=move |ev| gmail1.set(event_target_checked(&ev))/>
-                        <span>"gmail1"</span>
+                    <div class="col-md-6">
+                        <h3 class="h6 text-uppercase text-muted mb-2">"destination (host2)"</h3>
+                        <div class="row g-2">
+                            <div class="col-8 mb-2">
+                                <label class="form-label">"host2"</label>
+                                <input class="form-control" node_ref=h2/>
+                            </div>
+                            <div class="col-4 mb-2">
+                                <label class="form-label">"port2"</label>
+                                <input class="form-control" node_ref=p2 placeholder="993"/>
+                            </div>
+                            <div class="col-6 mb-2">
+                                <label class="form-label">"user2"</label>
+                                <input class="form-control" node_ref=u2/>
+                            </div>
+                            <div class="col-6 mb-2">
+                                <label class="form-label">"password2"</label>
+                                <input class="form-control" node_ref=w2 type="password"/>
+                            </div>
+                        </div>
+                        <div class="d-flex gap-3 mt-2">
+                            <label class="form-check">
+                                <input class="form-check-input" type="checkbox" checked=move || ssl2.get() on:change=move |ev| ssl2.set(event_target_checked(&ev))/>
+                                <span class="form-check-label">"ssl2"</span>
+                            </label>
+                            <label class="form-check">
+                                <input class="form-check-input" type="checkbox" on:change=move |ev| gmail2.set(event_target_checked(&ev))/>
+                                <span class="form-check-label">"gmail2"</span>
+                            </label>
+                        </div>
                     </div>
                 </div>
-                <div>
-                    <div class="grid">
-                        <div><label>"host2"</label><input node_ref=h2/></div>
-                        <div><label>"port2"</label><input node_ref=p2 placeholder="993"/></div>
-                        <div><label>"user2"</label><input node_ref=u2/></div>
-                        <div><label>"password2"</label><input node_ref=w2 type="password"/></div>
-                    </div>
-                    <div class="chk">
-                        <input type="checkbox" checked=move || ssl2.get() on:change=move |ev| ssl2.set(event_target_checked(&ev))/>
-                        <span>"ssl2"</span>
-                        <input type="checkbox" on:change=move |ev| gmail2.set(event_target_checked(&ev))/>
-                        <span>"gmail2"</span>
-                    </div>
+                <div class="d-flex flex-wrap gap-3 mt-4">
+                    <label class="form-check">
+                        <input class="form-check-input" type="checkbox" checked=move || dry.get() on:change=move |ev| dry.set(event_target_checked(&ev))/>
+                        <span class="form-check-label">"dry"</span>
+                    </label>
+                    <label class="form-check">
+                        <input class="form-check-input" type="checkbox" checked=move || sid.get() on:change=move |ev| sid.set(event_target_checked(&ev))/>
+                        <span class="form-check-label">"syncinternaldates"</span>
+                    </label>
+                    <label class="form-check">
+                        <input class="form-check-input" type="checkbox" checked=move || nfs.get() on:change=move |ev| nfs.set(event_target_checked(&ev))/>
+                        <span class="form-check-label">"nofoldersizes"</span>
+                    </label>
+                    <label class="form-check">
+                        <input class="form-check-input" type="checkbox" on:change=move |ev| del1.set(event_target_checked(&ev))/>
+                        <span class="form-check-label text-danger">"delete1 (dangerous)"</span>
+                    </label>
+                </div>
+                <label class="form-label mt-3">
+                    "extra options (raw JSON, merged over the form - any CLI flag, e.g. "
+                    <code>"{\"exclude\":[\"m{Werbung}\"]}"</code>
+                    ")"
+                </label>
+                <textarea class="form-control mono" node_ref=extra placeholder="{}"></textarea>
+                <div class="d-flex align-items-center gap-3 mt-3">
+                    <button class="btn btn-primary" on:click=start>"Start run"</button>
+                    <span class=move || if bad.get() { "text-danger" } else { "text-muted" }>{move || msg.get()}</span>
                 </div>
             </div>
-            <div class="chk">
-                <input type="checkbox" checked=move || dry.get() on:change=move |ev| dry.set(event_target_checked(&ev))/>
-                <span>"dry"</span>
-                <input type="checkbox" checked=move || sid.get() on:change=move |ev| sid.set(event_target_checked(&ev))/>
-                <span>"syncinternaldates"</span>
-                <input type="checkbox" checked=move || nfs.get() on:change=move |ev| nfs.set(event_target_checked(&ev))/>
-                <span>"nofoldersizes"</span>
-                <input type="checkbox" on:change=move |ev| del1.set(event_target_checked(&ev))/>
-                <span>"delete1 (dangerous)"</span>
-            </div>
-            <label>
-                "extra options (raw JSON, merged over the form - any CLI flag, e.g. "
-                <code>"{\"exclude\":[\"m{Werbung}\"]}"</code>
-                ")"
-            </label>
-            <textarea node_ref=extra placeholder="{}"></textarea>
-            <p>
-                <button class="pri" on:click=start>"Start run"</button>
-                <span class=move || if bad.get() { "msg bad" } else { "msg" }>{move || msg.get()}</span>
-            </p>
-        </section>
+        </div>
     }
 }
 
@@ -548,70 +683,94 @@ fn SchedSection() -> impl IntoView {
     };
 
     view! {
-        <section>
-            <h2>
-                "Schedules "
-                <span style="text-transform:none">
-                    "(cron: min hour dom mon dow, local time - evaluated in-process, no host crons)"
-                </span>
-            </h2>
-            <table>
-                <thead><tr><th>"id"</th><th>"name"</th><th>"spec"</th><th>"enabled"</th><th>"last fire"</th><th></th></tr></thead>
-                <tbody>
-                    <For
-                        each=move || a.schedules.get()
-                        key=move |s| (s.id, s.name.clone(), s.spec.clone(), s.enabled, s.last_fire)
-                        children=move |s| {
-                            let (id, enabled) = (s.id, s.enabled);
-                            let a2 = a;
-                            let toggle = move |_| {
-                                spawn_local(async move {
-                                    let _ = api_text("POST", &format!("/api/schedules/{id}"), Some(json!({"enabled": !enabled}))).await;
-                                    refresh_schedules(a2).await;
-                                });
-                            };
-                            let del = move |_| {
-                                let ok = web_sys::window()
-                                    .and_then(|w| w.confirm_with_message(&format!("delete schedule {id}?")).ok())
-                                    .unwrap_or(false);
-                                if !ok { return; }
-                                spawn_local(async move {
-                                    let _ = api_text("DELETE", &format!("/api/schedules/{id}"), None).await;
-                                    refresh_schedules(a2).await;
-                                });
-                            };
-                            view! {
-                                <tr>
-                                    <td>{id}</td>
-                                    <td>{s.name.clone()}</td>
-                                    <td><code>{s.spec.clone()}</code></td>
-                                    <td>{if enabled { "yes" } else { "no" }}</td>
-                                    <td>{if s.last_fire > 0 { fmt_ts(s.last_fire * 60) } else { "-".into() }}</td>
-                                    <td>
-                                        <button on:click=toggle>{if enabled { "disable" } else { "enable" }}</button>
-                                        " "
-                                        <button class="danger" on:click=del>"delete"</button>
-                                    </td>
-                                </tr>
-                            }
-                        }
-                    />
-                </tbody>
-            </table>
-            <div class="grid" style="margin-top:14px">
-                <div><label>"name"</label><input node_ref=sname placeholder="nightly"/></div>
-                <div><label>"cron spec"</label><input node_ref=sspec placeholder="30 2 * * *"/></div>
+        <div class="card mb-3">
+            <div class="card-header">
+                <h2 class="card-title">"Schedules"</h2>
+                <div class="card-subtitle">
+                    "cron: min hour dom mon dow, local time - evaluated in-process, no host crons"
+                </div>
             </div>
-            <label>"sync options (same JSON body as the form above)"</label>
-            <textarea
-                node_ref=sopts
-                placeholder="{\"host1\":\"imap.gmail.com\",\"gmail1\":true,\"user1\":\"...\",\"password1\":\"...\"}"
-            ></textarea>
-            <p>
-                <button on:click=add>"Add schedule"</button>
-                <span class=move || if bad.get() { "msg bad" } else { "msg" }>{move || msg.get()}</span>
-            </p>
-        </section>
+            <div class="table-responsive">
+                <table class="table card-table table-vcenter">
+                    <thead><tr><th>"id"</th><th>"name"</th><th>"spec"</th><th>"enabled"</th><th>"last fire"</th><th></th></tr></thead>
+                    <tbody>
+                        {move || if a.schedules.get().is_empty() {
+                            Either::Left(view! {
+                                <tr><td colspan="6" class="text-muted">"no schedules yet - add one below"</td></tr>
+                            })
+                        } else {
+                            Either::Right(view! {
+                                <For
+                                    each=move || a.schedules.get()
+                                    key=move |s| (s.id, s.name.clone(), s.spec.clone(), s.enabled, s.last_fire)
+                                    children=move |s| {
+                                        let (id, enabled) = (s.id, s.enabled);
+                                        let a2 = a;
+                                        let toggle = move |_| {
+                                            spawn_local(async move {
+                                                let _ = api_text("POST", &format!("/api/schedules/{id}"), Some(json!({"enabled": !enabled}))).await;
+                                                refresh_schedules(a2).await;
+                                            });
+                                        };
+                                        let del = move |_| {
+                                            let ok = web_sys::window()
+                                                .and_then(|w| w.confirm_with_message(&format!("delete schedule {id}?")).ok())
+                                                .unwrap_or(false);
+                                            if !ok { return; }
+                                            spawn_local(async move {
+                                                let _ = api_text("DELETE", &format!("/api/schedules/{id}"), None).await;
+                                                refresh_schedules(a2).await;
+                                            });
+                                        };
+                                        view! {
+                                            <tr>
+                                                <td>{id}</td>
+                                                <td>{s.name.clone()}</td>
+                                                <td><code>{s.spec.clone()}</code></td>
+                                                <td>
+                                                    <span class=format!("badge {}", if enabled { "bg-success-lt" } else { "bg-secondary-lt" })>
+                                                        {if enabled { "enabled" } else { "paused" }}
+                                                    </span>
+                                                </td>
+                                                <td>{if s.last_fire > 0 { fmt_ts(s.last_fire * 60) } else { "-".into() }}</td>
+                                                <td class="text-end">
+                                                    <button class="btn btn-sm btn-ghost-secondary" on:click=toggle>
+                                                        {if enabled { "disable" } else { "enable" }}
+                                                    </button>
+                                                    <button class="btn btn-sm btn-outline-danger ms-1" on:click=del>"delete"</button>
+                                                </td>
+                                            </tr>
+                                        }
+                                    }
+                                />
+                            })
+                        }}
+                    </tbody>
+                </table>
+            </div>
+            <div class="card-body">
+                <div class="row g-2">
+                    <div class="col-md-5 mb-2">
+                        <label class="form-label">"name"</label>
+                        <input class="form-control" node_ref=sname placeholder="nightly"/>
+                    </div>
+                    <div class="col-md-4 mb-2">
+                        <label class="form-label">"cron spec"</label>
+                        <input class="form-control" node_ref=sspec placeholder="30 2 * * *"/>
+                    </div>
+                </div>
+                <label class="form-label mt-2">"sync options (same JSON body as the form above)"</label>
+                <textarea
+                    class="form-control mono"
+                    node_ref=sopts
+                    placeholder="{\"host1\":\"imap.gmail.com\",\"gmail1\":true,\"user1\":\"...\",\"password1\":\"...\"}"
+                ></textarea>
+                <div class="d-flex align-items-center gap-3 mt-3">
+                    <button class="btn btn-primary" on:click=add>"Add schedule"</button>
+                    <span class=move || if bad.get() { "text-danger" } else { "text-muted" }>{move || msg.get()}</span>
+                </div>
+            </div>
+        </div>
     }
 }
 
@@ -653,46 +812,63 @@ fn RunsSection() -> impl IntoView {
     let refresh = move |_| spawn_local(refresh_runs(a));
 
     view! {
-        <section>
-            <h2>"Runs "
-                <button style="float:right" on:click=refresh>"refresh"</button>
-            </h2>
-            <table>
-                <thead><tr><th>"id"</th><th>"source"</th><th>"dry"</th><th>"state"</th><th>"exit"</th><th>"started"</th><th></th></tr></thead>
-                <tbody>
-                    <For
-                        each=move || { let mut r = a.runs.get(); r.reverse(); r }
-                        key=move |r| (r.id, r.state.clone(), r.exit)
-                        children=move |r| {
-                            let id = r.id;
-                            let a2 = a;
-                            let state = if r.state == "done" {
-                                format!("{} (exit {})", r.state, r.exit.unwrap_or(-1))
-                            } else {
-                                r.state.clone()
-                            };
-                            view! {
-                                <tr>
-                                    <td>{r.id}</td>
-                                    <td>{r.source.clone()}</td>
-                                    <td>{if r.dry { "yes" } else { "no" }}</td>
-                                    <td class=st_cls(&r)>{state}</td>
-                                    <td>{r.exit.map(|e| e.to_string()).unwrap_or_default()}</td>
-                                    <td>{fmt_ts(r.started as i64)}</td>
-                                    <td><button on:click=move |_| { a2.log_open.set(Some(id)); a2.log_text.set(String::new()); }>"log"</button></td>
-                                </tr>
-                            }
-                        }
-                    />
-                </tbody>
-            </table>
+        <div class="card mb-3">
+            <div class="card-header">
+                <h2 class="card-title">"Runs"</h2>
+                <div class="card-actions ms-auto">
+                    <button class="btn btn-sm btn-ghost-secondary" on:click=refresh>"refresh"</button>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table card-table table-vcenter">
+                    <thead><tr><th>"id"</th><th>"source"</th><th>"dry"</th><th>"state"</th><th>"exit"</th><th>"started"</th><th></th></tr></thead>
+                    <tbody>
+                        {move || if a.runs.get().is_empty() {
+                            Either::Left(view! {
+                                <tr><td colspan="7" class="text-muted">"no runs yet - start one above"</td></tr>
+                            })
+                        } else {
+                            Either::Right(view! {
+                                <For
+                                    each=move || { let mut r = a.runs.get(); r.reverse(); r }
+                                    key=move |r| (r.id, r.state.clone(), r.exit)
+                                    children=move |r| {
+                                        let id = r.id;
+                                        let a2 = a;
+                                        let state = if r.state == "done" {
+                                            format!("{} (exit {})", r.state, r.exit.unwrap_or(-1))
+                                        } else {
+                                            r.state.clone()
+                                        };
+                                        view! {
+                                            <tr>
+                                                <td>{r.id}</td>
+                                                <td>{r.source.clone()}</td>
+                                                <td>{if r.dry { "yes" } else { "no" }}</td>
+                                                <td><span class=format!("badge {}", st_badge(&r))>{state}</span></td>
+                                                <td>{r.exit.map(|e| e.to_string()).unwrap_or_default()}</td>
+                                                <td>{fmt_ts(r.started as i64)}</td>
+                                                <td class="text-end">
+                                                    <button class="btn btn-sm btn-ghost-primary" on:click=move |_| { a2.log_open.set(Some(id)); a2.log_text.set(String::new()); }>"log"</button>
+                                                </td>
+                                            </tr>
+                                        }
+                                    }
+                                />
+                            })
+                        }}
+                    </tbody>
+                </table>
+            </div>
             {move || a.log_open.get().map(|id| view! {
-                <pre node_ref=log_el>{a.log_text.get()}</pre>
-                <p class="msg">
-                    {format!("transcript of run {id} (auto-refresh, passwords redacted)")}
-                    <button style="margin-left:10px" on:click=move |_| a.log_open.set(None)>"close"</button>
-                </p>
+                <div class="card-body">
+                    <pre class="log" node_ref=log_el>{a.log_text.get()}</pre>
+                    <div class="text-muted mt-2">
+                        {format!("transcript of run {id} (auto-refresh, passwords redacted)")}
+                        <button class="btn btn-sm btn-ghost-secondary ms-2" on:click=move |_| a.log_open.set(None)>"close"</button>
+                    </div>
+                </div>
             })}
-        </section>
+        </div>
     }
 }
