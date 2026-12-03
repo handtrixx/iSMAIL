@@ -102,6 +102,13 @@ jobs:
           # auth: 401 on the API without token, 200 with
           code=$(curl -s -o /dev/null -w '%{http_code}' http://ismail-smoke:8120/api/version)
           [ "$code" = 401 ] || { echo "expected 401, got $code"; exit 1; }
+          # whoami is public and reports no login mechanisms configured here;
+          # classic login stays closed when it was not set up
+          curl -fsS http://ismail-smoke:8120/api/whoami \
+            | grep -q '"classic":false' || { echo "whoami wrong shape"; exit 1; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -d '{"user":"a","password":"b"}' \
+            http://ismail-smoke:8120/api/login)
+          [ "$code" = 401 ] || { echo "login without config returned $code"; exit 1; }
           v=$(curl -fsS -H "Authorization: Bearer citest-token" http://ismail-smoke:8120/api/version)
           echo "$v" | grep -qE '"version":"[0-9]+\.[0-9]+\.[0-9]+"' || { echo "unexpected version body: $v"; exit 1; }
 

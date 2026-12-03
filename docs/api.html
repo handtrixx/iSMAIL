@@ -24,14 +24,35 @@
   <code>spec/flags.json</code> (325 spellings) the parser uses. There is no second schema to drift.</p>
 
   <h2>Authentication</h2>
-  <p>If the server was started with <code>--apitoken</code>/<code>--apitokenfile</code>, every
-  request needs <code>Authorization: Bearer &lt;token&gt;</code> or it gets 401. Otherwise the API
-  is open to whatever can reach the bind address.</p>
+  <p>A request to any protected endpoint passes with <b>either</b> the API bearer token
+  (<code>--apitoken</code>/<code>--apitokenfile</code>, sent as
+  <code>Authorization: Bearer &lt;token&gt;</code> — the script path) <b>or</b> a valid login session
+  cookie (<code>ismail_session</code>, the browser path). With neither configured the API is open to
+  whatever can reach the bind address.</p>
+  <p><b>UI login (v0.7):</b> <code>--authuser &lt;u&gt; --authpassfile &lt;f&gt;</code> enables classic
+  username/password (env fallbacks <code>ISMAIL_AUTH_USER</code>/<code>ISMAIL_AUTH_PASSWORD</code>,
+  though a 600-mode file beats env — env is visible in <code>docker inspect</code>).
+  <code>--oidc-issuer &lt;url&gt; --oidc-clientid &lt;id&gt; --oidc-clientsecretfile &lt;f&gt;
+  --oidc-redirect &lt;url&gt;</code> enables OIDC login (Authorization Code + PKCE, discovery doc,
+  JWKS RS256 validation, nonce/state CSRF) against any conformant IdP — Keycloak, Authentik, Entra ID.
+  Optional <code>--oidc-allowemails a@x,b@y</code> restricts which IdP users get in. Sessions are
+  in-memory (8 h TTL; a restart logs everyone out). The web UI asks <code>/api/whoami</code> on load
+  and shows the matching login form.</p>
+
+  <h2>Login endpoints</h2>
+  <table>
+    <tr><th>method &amp; path</th><th>returns</th></tr>
+    <tr><td><code>GET /api/whoami</code></td><td><code>{"authed":bool,"oidc":bool,"classic":bool,"token":bool,"user":"..."}</code> — public, tells the UI what to show</td></tr>
+    <tr><td><code>POST /api/login</code></td><td><code>{"user","password"}</code> → <code>Set-Cookie: ismail_session=...; HttpOnly</code>, or 401</td></tr>
+    <tr><td><code>POST /api/logout</code></td><td>clears the session</td></tr>
+    <tr><td><code>GET /api/oidc/start</code></td><td>302 to the IdP (needs OIDC configured)</td></tr>
+    <tr><td><code>GET /api/oidc/callback</code></td><td>IdP redirect target; verifies code/state/nonce/signature, then 302 to <code>/</code> with the session cookie</td></tr>
+  </table>
 
   <h2>Endpoints</h2>
   <table>
     <tr><th>method &amp; path</th><th>returns</th></tr>
-    <tr><td><code>GET /api/version</code></td><td><code>{"version":"0.6.1","contract":325}</code> — also handy as a healthcheck</td></tr>
+    <tr><td><code>GET /api/version</code></td><td><code>{"version":"0.7.0","contract":325}</code> — also handy as a healthcheck</td></tr>
     <tr><td><code>POST /api/sync</code></td><td>starts a run, <code>202 {"run_id":N}</code>; 400 with a message for unknown options or missing credentials</td></tr>
     <tr><td><code>GET /api/runs</code></td><td>run summaries: <code>{"id","dry","state","exit","started","source"}</code> — <code>state</code>: <code>running</code> → <code>done</code>; <code>source</code>: <code>api</code> or <code>sched:&lt;id&gt;</code></td></tr>
     <tr><td><code>GET /api/runs/&lt;id&gt;/log</code></td><td>full transcript, <code>text/plain</code>, grows while the run is in progress; passwords never appear in it</td></tr>

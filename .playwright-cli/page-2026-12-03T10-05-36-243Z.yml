@@ -1,0 +1,12 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - heading "iSMAIL" [level=1] [ref=e3]
+    - generic [ref=e4]: operations
+  - main [ref=e5]:
+    - generic [ref=e6]:
+      - heading "sign in" [level=2] [ref=e7]
+      - generic [ref=e8]:
+        - textbox "username" [ref=e9]
+        - textbox "password" [ref=e10]
+        - button "login" [ref=e11] [cursor=pointer]
+      - paragraph

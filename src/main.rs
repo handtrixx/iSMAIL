@@ -3,6 +3,7 @@
 //! Story homelab/tracker#100 (closed), follow-ups #101.
 
 mod api;
+mod auth;
 mod imap;
 mod options;
 mod report;
@@ -22,6 +23,9 @@ fn main() {
     // here before the CLI contract parser ever sees them):
     //   --serve [--listen 127.0.0.1:8120] [--apitoken T | --apitokenfile F]
     //          [--schedulefile schedules.json]
+    //          [--authuser U --authpassfile F]           (UI login: classic)
+    //          [--oidc-issuer URL --oidc-clientid ID --oidc-clientsecretfile F
+    //           --oidc-redirect URL [--oidc-allowemails a,b]]   (UI login: OIDC)
     //   --idle1  RFC 2177 push mode: sync, then wait for EXISTS on the source
     //          INBOX instead of running on a schedule
     let idle1 = raw.iter().any(|a| a == "--idle1");
@@ -40,7 +44,56 @@ fn main() {
                 .and_then(|f| std::fs::read_to_string(f).ok())
                 .map(|s| s.trim().to_string())
         });
-        match api::serve(&listen, token, &sched_file) {
+        // UI login (v0.7): classic creds (flag/file preferred over env, env is
+        // visible in `docker inspect`) and/or OIDC (Keycloak/Authentik/Entra).
+        let user = get("--authuser").or_else(|| std::env::var("ISMAIL_AUTH_USER").ok());
+        let pass = get("--authpassfile")
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .map(|s| s.trim().to_string())
+            .or_else(|| std::env::var("ISMAIL_AUTH_PASSWORD").ok());
+        let oidc = match (get("--oidc-issuer"), get("--oidc-clientid")) {
+            (Some(issuer), Some(client_id)) => {
+                let redirect = get("--oidc-redirect").unwrap_or_default();
+                if redirect.is_empty() {
+                    eprintln!("iSMAIL: --oidc-issuer without --oidc-redirect is ignored");
+                    None
+                } else {
+                    Some(auth::OidcCfg {
+                        client_id,
+                        issuer: issuer.trim_end_matches('/').to_string(),
+                        client_secret: get("--oidc-clientsecretfile")
+                            .and_then(|f| std::fs::read_to_string(f).ok())
+                            .map(|s| s.trim().to_string())
+                            .or_else(|| std::env::var("ISMAIL_OIDC_CLIENT_SECRET").ok())
+                            .unwrap_or_default(),
+                        redirect,
+                        allow_emails: get("--oidc-allowemails").map(|l| {
+                            l.split(',')
+                                .map(|e| e.trim().to_lowercase())
+                                .filter(|e| !e.is_empty())
+                                .collect()
+                        }),
+                    })
+                }
+            }
+            _ => None,
+        };
+        let acfg = auth::Cfg { user, pass, oidc };
+        if acfg.user.is_some() != acfg.pass.is_some() {
+            eprintln!("iSMAIL: --authuser and --authpassfile must be given together");
+            std::process::exit(EXIT_CONFIG);
+        }
+        if acfg.enabled() {
+            println!(
+                "UI login: {}",
+                if acfg.oidc.is_some() {
+                    "OIDC"
+                } else {
+                    "classic"
+                }
+            );
+        }
+        match api::serve(&listen, token, &sched_file, acfg) {
             Ok(()) => std::process::exit(0),
             Err(e) => {
                 eprintln!("iSMAIL: serve failed: {e}");

@@ -3,11 +3,14 @@
 //! is Rust. It speaks the same JSON API the CLI contract is mirrored on
 //! (src/api.rs): version, ad-hoc sync, runs + live transcripts, schedules.
 //!
-//! Auth model: the static assets (loader/app.js/app.wasm) are public because a
-//! browser cannot attach a bearer header to script loads; every /api/* call
-//! carries the token from the header field (kept in sessionStorage, as before).
+//! Auth model (v0.7): the static assets (loader/app.js/app.wasm) and
+//! /api/whoami + /api/login are public; everything else under /api/ needs a
+//! login session cookie (classic username/password or OIDC - both configured
+//! server-side) or the API bearer token. The app asks /api/whoami on load and
+//! shows the login view when the session is missing or expired.
 
 use gloo_net::http::Request;
+use leptos::either::Either;
 use leptos::html::{Input, Pre, Textarea};
 use leptos::mount::mount_to_body;
 use leptos::prelude::*;
@@ -46,7 +49,10 @@ struct Sched {
 /// Shared state, provided by App to all sections.
 #[derive(Clone, Copy)]
 struct Api {
-    token: RwSignal<String>,
+    authed: RwSignal<bool>,
+    me: RwSignal<String>,
+    classic_on: RwSignal<bool>,
+    oidc_on: RwSignal<bool>,
     runs: RwSignal<Vec<Run>>,
     schedules: RwSignal<Vec<Sched>>,
     log_open: RwSignal<Option<u64>>,
@@ -55,36 +61,14 @@ struct Api {
 
 // ---------- helpers ----------
 
-fn store_token(tok: &str) {
-    if let Some(s) = web_sys::window()
-        .and_then(|w| w.session_storage().ok())
-        .flatten()
-    {
-        let _ = s.set_item("ismail_tok", tok);
-    }
-}
-
-fn stored_token() -> String {
-    web_sys::window()
-        .and_then(|w| w.session_storage().ok())
-        .flatten()
-        .and_then(|s| s.get_item("ismail_tok").ok())
-        .flatten()
-        .unwrap_or_default()
-}
-
-async fn api_text(
-    method: &str,
-    path: &str,
-    token: &str,
-    body: Option<Value>,
-) -> Result<String, String> {
-    let mut req = match method {
+/// fetch helper: same-origin cookies (the session) ride along automatically;
+/// no Authorization header is sent anymore.
+async fn api_text(method: &str, path: &str, body: Option<Value>) -> Result<String, String> {
+    let req = match method {
         "POST" => Request::post(path),
         "DELETE" => Request::delete(path),
         _ => Request::get(path),
     };
-    req = req.header("Authorization", &format!("Bearer {token}"));
     let res = match body {
         Some(b) => req
             .header("Content-Type", "application/json")
@@ -98,9 +82,8 @@ async fn api_text(
     let status = res.status();
     let text = res.text().await.map_err(|e| e.to_string())?;
     if status >= 400 {
-        // 401 without token was the old UI's hint:
-        if status == 401 && token.is_empty() {
-            return Err("enter API token top right".into());
+        if status == 401 {
+            return Err("not logged in".into());
         }
         return Err(if text.trim().is_empty() {
             format!("HTTP {status}")
@@ -114,29 +97,32 @@ async fn api_text(
 async fn api_json<T: serde::de::DeserializeOwned>(
     method: &str,
     path: &str,
-    token: &str,
     body: Option<Value>,
 ) -> Result<T, String> {
-    let t = api_text(method, path, token, body).await?;
+    let t = api_text(method, path, body).await?;
     serde_json::from_str(&t).map_err(|e| format!("bad JSON from {path}: {e}"))
 }
 
 async fn refresh_runs(a: Api) {
-    web_sys::console::log_1(&"refresh_runs: fetching".into());
-    match api_json::<Vec<Run>>("GET", "/api/runs", &a.token.get_untracked(), None).await {
-        Ok(r) => {
-            web_sys::console::log_1(&format!("refresh_runs: {} runs", r.len()).into());
-            a.runs.set(r);
+    match api_json::<Vec<Run>>("GET", "/api/runs", None).await {
+        Ok(r) => a.runs.set(r),
+        Err(e) => {
+            if e == "not logged in" {
+                a.authed.set(false);
+            }
+            web_sys::console::log_1(&format!("refresh_runs ERR: {e}").into());
         }
-        Err(e) => web_sys::console::log_1(&format!("refresh_runs ERR: {e}").into()),
     }
 }
 
 async fn refresh_schedules(a: Api) {
-    if let Ok(s) =
-        api_json::<Vec<Sched>>("GET", "/api/schedules", &a.token.get_untracked(), None).await
-    {
-        a.schedules.set(s);
+    match api_json::<Vec<Sched>>("GET", "/api/schedules", None).await {
+        Ok(s) => a.schedules.set(s),
+        Err(e) => {
+            if e == "not logged in" {
+                a.authed.set(false);
+            }
+        }
     }
 }
 
@@ -167,19 +153,116 @@ fn st_cls(r: &Run) -> &'static str {
 #[component]
 pub fn App() -> impl IntoView {
     let api = Api {
-        token: RwSignal::new(stored_token()),
+        authed: RwSignal::new(false),
+        me: RwSignal::new(String::new()),
+        classic_on: RwSignal::new(false),
+        oidc_on: RwSignal::new(false),
         runs: RwSignal::new(vec![]),
         schedules: RwSignal::new(vec![]),
         log_open: RwSignal::new(None),
         log_text: RwSignal::new(String::new()),
     };
     provide_context(api);
+    {
+        // public endpoint: tells us which login mechanisms exist and whether
+        // this browser already holds a valid session cookie
+        let a = api;
+        spawn_local(async move {
+            if let Ok(w) = api_json::<Value>("GET", "/api/whoami", None).await {
+                a.authed
+                    .set(w.get("authed").and_then(Value::as_bool).unwrap_or(false));
+                a.classic_on
+                    .set(w.get("classic").and_then(Value::as_bool).unwrap_or(false));
+                a.oidc_on
+                    .set(w.get("oidc").and_then(Value::as_bool).unwrap_or(false));
+                a.me.set(
+                    w.get("user")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                );
+            }
+        });
+    }
     view! {
         <Header/>
-        <main>
-            <SyncSection/>
-            <SchedSection/>
-            <RunsSection/>
+        <Show
+            when=move || api.authed.get()
+            fallback=move || view! { <LoginView/> }
+        >
+            <main>
+                <SyncSection/>
+                <SchedSection/>
+                <RunsSection/>
+            </main>
+        </Show>
+    }
+}
+
+/// classic login: read the (uncontrolled) inputs, POST /api/login, flip to the
+/// app on success. Used by both the button click and the Enter key.
+fn do_login(a: Api, u: &NodeRef<Input>, p: &NodeRef<Input>, msg: RwSignal<String>) {
+    let user = val(u);
+    let pass = p.get().map(|e| e.value()).unwrap_or_default();
+    msg.set("signing in...".into());
+    spawn_local(async move {
+        match api_json::<Value>(
+            "POST",
+            "/api/login",
+            Some(json!({"user": user.clone(), "password": pass})),
+        )
+        .await
+        {
+            Ok(_) => {
+                a.me.set(user);
+                a.authed.set(true);
+                refresh_runs(a).await;
+                refresh_schedules(a).await;
+            }
+            Err(e) => msg.set(e),
+        }
+    });
+}
+
+#[component]
+fn LoginView() -> impl IntoView {
+    let a = use_context::<Api>().unwrap();
+    let (u, p) = (NodeRef::<Input>::new(), NodeRef::<Input>::new());
+    let msg = RwSignal::new(String::new());
+    view! {
+        <main class="login">
+            <section>
+                <h2>"sign in"</h2>
+                {move || if a.classic_on.get() {
+                        Either::Left(view! {
+                            <div class="grid">
+                                <input node_ref=u placeholder="username" prop:autocomplete="username"/>
+                                <input
+                                    type="password"
+                                    node_ref=p
+                                    placeholder="password"
+                                    prop:autocomplete="current-password"
+                                    on:keydown=move |ev| {
+                                        if ev.key() == "Enter" {
+                                            do_login(a, &u, &p, msg);
+                                        }
+                                    }
+                                />
+                                <button on:click=move |_| do_login(a, &u, &p, msg)>"login"</button>
+                            </div>
+                        })
+                    } else {
+                        Either::Right(view! { <div/> })
+                    }}
+                {move || if a.oidc_on.get() {
+                    Either::Left(view! {
+                        <p><a href="/api/oidc/start">"sign in with the identity provider"</a></p>
+                    })
+                } else {
+                    Either::Right(view! { <div/> })
+                }}
+                <p class="msg">{move || msg.get()}</p>
+            </section>
         </main>
     }
 }
@@ -188,18 +271,27 @@ pub fn App() -> impl IntoView {
 fn Header() -> impl IntoView {
     let a = use_context::<Api>().unwrap();
     let ver = RwSignal::new("operations".to_string());
-    let tok_el = NodeRef::<Input>::new();
-    let initial = stored_token();
-    {
-        let a2 = a;
+    let do_logout = move |_| {
         spawn_local(async move {
-            if let Ok(v) =
-                api_json::<Value>("GET", "/api/version", &a2.token.get_untracked(), None).await
-            {
-                if let Some(vv) = v.get("version").and_then(Value::as_str) {
-                    ver.set(format!("v{vv}"));
-                }
+            let _ = api_text("POST", "/api/logout", None).await;
+            a.authed.set(false);
+            a.me.set(String::new());
+        });
+    };
+    {
+        // /api/version is a protected endpoint - refetch whenever the session
+        // state flips (login/logout), not only once at startup
+        Effect::new(move |_| {
+            if !a.authed.get() {
+                return; // unauthenticated: /api/version would only 401
             }
+            spawn_local(async move {
+                if let Ok(v) = api_json::<Value>("GET", "/api/version", None).await {
+                    if let Some(vv) = v.get("version").and_then(Value::as_str) {
+                        ver.set(format!("v{vv}"));
+                    }
+                }
+            });
         });
     }
     view! {
@@ -207,19 +299,14 @@ fn Header() -> impl IntoView {
             <h1>"iSMAIL"</h1>
             <span class="ver">{move || ver.get()}</span>
             <span class="tok">
-                "API token "
-                <input
-                    type="password"
-                    node_ref=tok_el
-                    style="width:220px"
-                    placeholder="bearer token"
-                    on:input=move |_| {
-                        let v = tok_el.get().map(|e| e.value()).unwrap_or_default();
-                        a.token.set(v.clone());
-                        store_token(&v);
-                    }
-                    prop:value=initial
-                />
+                {move || if a.authed.get() {
+                    Either::Left(view! {
+                        <span class="who">{move || a.me.get()}</span>
+                        <button on:click=do_logout>"logout"</button>
+                    })
+                } else {
+                    Either::Right(view! { <span/> })
+                }}
             </span>
         </header>
     }
@@ -314,9 +401,8 @@ fn SyncSection() -> impl IntoView {
                 }
             }
         }
-        let token = a.token.get();
         spawn_local(async move {
-            match api_json::<Value>("POST", "/api/sync", &token, Some(Value::Object(s))).await {
+            match api_json::<Value>("POST", "/api/sync", Some(Value::Object(s))).await {
                 Ok(v) => {
                     msg.set(format!(
                         "started run {}",
@@ -417,9 +503,8 @@ fn SchedSection() -> impl IntoView {
             }
         };
         let body = json!({ "name": val(&sname), "spec": val(&sspec), "options": opts });
-        let token = a.token.get();
         spawn_local(async move {
-            match api_text("POST", "/api/schedules", &token, Some(body)).await {
+            match api_text("POST", "/api/schedules", Some(body)).await {
                 Ok(_) => {
                     msg.set("added".into());
                     refresh_schedules(a).await;
@@ -450,9 +535,8 @@ fn SchedSection() -> impl IntoView {
                             let (id, enabled) = (s.id, s.enabled);
                             let a2 = a;
                             let toggle = move |_| {
-                                let token = a2.token.get();
                                 spawn_local(async move {
-                                    let _ = api_text("POST", &format!("/api/schedules/{id}"), &token, Some(json!({"enabled": !enabled}))).await;
+                                    let _ = api_text("POST", &format!("/api/schedules/{id}"), Some(json!({"enabled": !enabled}))).await;
                                     refresh_schedules(a2).await;
                                 });
                             };
@@ -461,9 +545,8 @@ fn SchedSection() -> impl IntoView {
                                     .and_then(|w| w.confirm_with_message(&format!("delete schedule {id}?")).ok())
                                     .unwrap_or(false);
                                 if !ok { return; }
-                                let token = a2.token.get();
                                 spawn_local(async move {
-                                    let _ = api_text("DELETE", &format!("/api/schedules/{id}"), &token, None).await;
+                                    let _ = api_text("DELETE", &format!("/api/schedules/{id}"), None).await;
                                     refresh_schedules(a2).await;
                                 });
                             };
@@ -523,14 +606,7 @@ fn RunsSection() -> impl IntoView {
             let el = log_el;
             spawn_local(async move {
                 if let Some(id) = a4.log_open.get_untracked() {
-                    if let Ok(t) = api_text(
-                        "GET",
-                        &format!("/api/runs/{id}/log"),
-                        &a4.token.get_untracked(),
-                        None,
-                    )
-                    .await
-                    {
+                    if let Ok(t) = api_text("GET", &format!("/api/runs/{id}/log"), None).await {
                         a4.log_text.set(t);
                         el.with_untracked(|p| {
                             if let Some(p) = p {

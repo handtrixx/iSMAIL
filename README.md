@@ -32,15 +32,18 @@ ismail --host1 imap.gmail.com --user1 you@gmail.com --password1 'app-pass' --ssl
        --delete1 --syncinternaldates --dry
 
 # serve the API + UI + scheduler (defaults to 127.0.0.1:8120)
-ismail --serve --apitokenfile /data/token --schedulefile /data/schedules.json
+# the bearer token guards scripts; --authuser/--authpassfile or the OIDC flags
+# give the browser a login (classic or SSO - Keycloak, Authentik, Entra ID)
+ismail --serve --apitokenfile /data/token --schedulefile /data/schedules.json \
+       --authuser admin --authpassfile /data/authpass
 ```
 
 Or run the image (see [`docs/quickstart.html`](https://handtrixx.github.io/iSMAIL/quickstart.html)
 for volume permissions and security notes):
 
 ```sh
-docker build -t ismail:0.6.1 --build-arg VERSION=0.6.1 .
-docker run -d -p 127.0.0.1:8120:8120 -v ./ismail-data:/data ismail:0.6.1 \
+docker build -t ismail:0.7.0 --build-arg VERSION=0.7.0 .
+docker run -d -p 127.0.0.1:8120:8120 -v ./ismail-data:/data ismail:0.7.0 \
   --serve --listen 0.0.0.0:8120 --apitokenfile /data/token --schedulefile /data/schedules.json
 ```
 
@@ -50,7 +53,7 @@ the UI and the schedule firing itself (no host crons; the binary doubles as its 
 ```yaml
 services:
   ismail:
-    image: ismail:0.6.1
+    image: ismail:0.7.0
     restart: unless-stopped
     command: [--serve, --listen, "0.0.0.0:8120", --apitokenfile, /data/token,
               --schedulefile, /data/schedules.json]

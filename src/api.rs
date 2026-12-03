@@ -43,6 +43,11 @@ struct State {
     schedules: Arc<Mutex<BTreeMap<u64, sched::Schedule>>>,
     next_sched: Arc<Mutex<u64>>,
     sched_file: String,
+    // v0.7 UI login: classic creds and/or OIDC produce `ismail_session`
+    // cookies; the bearer token path is untouched (scripts stay scriptable).
+    auth: crate::auth::Cfg,
+    sessions: crate::auth::Sessions,
+    oidc_rt: crate::auth::OidcState,
 }
 
 /// persist the schedule table after every change (crash-safe via rename)
@@ -172,6 +177,69 @@ fn respond(stream: &mut TcpStream, status: &str, ctype: &str, body: &str) -> std
     )
 }
 
+fn respond_cookie(
+    stream: &mut TcpStream,
+    status: &str,
+    ctype: &str,
+    body: &str,
+    cookie: &str,
+) -> std::io::Result<()> {
+    write!(
+        stream,
+        "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nSet-Cookie: {cookie}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+fn respond_redirect(stream: &mut TcpStream, url: &str) -> std::io::Result<()> {
+    write!(
+        stream,
+        "HTTP/1.1 302 Found\r\nLocation: {url}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    )
+}
+
+/// session cookie attributes: HttpOnly (the wasm app must not read it),
+/// SameSite=Lax (the OIDC callback is a top-level cross-site GET), Secure
+/// only when a TLS-terminating proxy told us so (X-Forwarded-Proto).
+fn session_cookie(sid: &str, headers: &BTreeMap<String, String>) -> String {
+    let secure = headers
+        .get("x-forwarded-proto")
+        .is_some_and(|p| p.trim().eq_ignore_ascii_case("https"));
+    let mut c = format!("ismail_session={sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=28800");
+    if secure {
+        c.push_str("; Secure");
+    }
+    c
+}
+
+/// minimal percent-decoding for the OIDC callback query
+fn url_decode(v: &str) -> String {
+    let b = v.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'%' if i + 2 < b.len() + 1
+                && (b[i + 1] as char).is_ascii_hexdigit()
+                && (b[i + 2] as char).is_ascii_hexdigit() =>
+            {
+                let hex = std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("00");
+                out.push(u8::from_str_radix(hex, 16).unwrap_or(0));
+                i += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 #[cfg(feature = "ui")]
 fn respond_bytes(
     stream: &mut TcpStream,
@@ -258,23 +326,143 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
         body = String::from_utf8_lossy(&buf).into_owned();
     }
 
-    // static UI assets are public (see module docs); the UI itself sends the
-    // bearer token on every /api/* call.
+    // path may carry a query string (OIDC callback); routes match on the bare path
+    let query = path
+        .split_once('?')
+        .map(|(_, q)| q.to_string())
+        .unwrap_or_default();
+    let path = path.split('?').next().unwrap_or("/").to_string();
+
+    // static UI assets are public (see module docs): the login form is part of
+    // the wasm app, and secrets never live in static bytes.
     if method == "GET" && matches!(path.as_str(), "/" | "/index.html" | "/app.js" | "/app.wasm") {
         return serve_static(&mut stream, &path);
     }
 
-    if let Some(tok) = &st.token {
-        let given = headers
-            .get("authorization")
-            .and_then(|a| a.strip_prefix("Bearer "))
-            .unwrap_or("");
-        if given != tok {
+    // ---- public login endpoints (the UI needs them before authentication)
+    if method == "GET" && path == "/api/whoami" {
+        let sid = crate::auth::cookie(&headers, "ismail_session").unwrap_or("");
+        let user = crate::auth::session_user(&st.sessions, sid);
+        let b = format!(
+            "{{\"authed\":{},\"oidc\":{},\"classic\":{},\"token\":{},\"user\":{}}}",
+            user.is_some(),
+            st.auth.oidc.is_some(),
+            st.auth.user.is_some(),
+            st.token.is_some(),
+            serde_json::to_string(&user.unwrap_or_default())
+                .map_err(|_| std::io::Error::other("json"))?,
+        );
+        return respond(&mut stream, "200 OK", "application/json", &b);
+    }
+    if method == "POST" && path == "/api/login" {
+        let v: serde_json::Value = match serde_json::from_str(&body) {
+            Ok(v) => v,
+            Err(_) => {
+                return respond(
+                    &mut stream,
+                    "400 Bad Request",
+                    "text/plain",
+                    "invalid JSON\n",
+                )
+            }
+        };
+        let u = v.get("user").and_then(|x| x.as_str()).unwrap_or("");
+        let p = v.get("password").and_then(|x| x.as_str()).unwrap_or("");
+        if !crate::auth::check_login(&st.auth, u, p) {
             return respond(
                 &mut stream,
                 "401 Unauthorized",
                 "text/plain",
-                "bad or missing bearer token\n",
+                "bad credentials\n",
+            );
+        }
+        let sid = crate::auth::create_session(&st.sessions, u, 8 * 3600);
+        return respond_cookie(
+            &mut stream,
+            "200 OK",
+            "application/json",
+            "{\"ok\":true}",
+            &session_cookie(&sid, &headers),
+        );
+    }
+    if method == "POST" && path == "/api/logout" {
+        if let Some(sid) = crate::auth::cookie(&headers, "ismail_session") {
+            st.sessions.lock().unwrap().remove(sid);
+        }
+        return respond_cookie(
+            &mut stream,
+            "200 OK",
+            "application/json",
+            "{\"ok\":true}",
+            "ismail_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
+        );
+    }
+    if method == "GET" && path == "/api/oidc/start" {
+        match crate::auth::start_url(&st.auth, &st.oidc_rt) {
+            // state is stored server-side in oidc_rt.pending (CSRF check)
+            Ok((url, _state)) => return respond_redirect(&mut stream, &url),
+            Err(e) => {
+                return respond(
+                    &mut stream,
+                    "502 Bad Gateway",
+                    "text/plain",
+                    &format!("OIDC start failed: {e}\n"),
+                )
+            }
+        }
+    }
+    if method == "GET" && path == "/api/oidc/callback" {
+        let q: BTreeMap<String, String> = query
+            .split('&')
+            .filter_map(|kv| kv.split_once('='))
+            .map(|(k, v)| (k.to_string(), url_decode(v)))
+            .collect();
+        let code = q.get("code").map(String::as_str).unwrap_or("");
+        let state = q.get("state").map(String::as_str).unwrap_or("");
+        match crate::auth::callback(&st.auth, &st.oidc_rt, code, state) {
+            Ok(user) => {
+                let sid = crate::auth::create_session(&st.sessions, &user, 8 * 3600);
+                return respond_cookie(
+                    &mut stream,
+                    "302 Found",
+                    "text/plain",
+                    "",
+                    &session_cookie(&sid, &headers),
+                );
+            }
+            Err(e) => {
+                return respond(
+                    &mut stream,
+                    "401 Unauthorized",
+                    "text/plain",
+                    &format!("OIDC login failed: {e}\n"),
+                )
+            }
+        }
+    }
+
+    // ---- authenticated area: valid session cookie OR bearer token
+    let cookie_ok = crate::auth::cookie(&headers, "ismail_session")
+        .and_then(|sid| crate::auth::session_user(&st.sessions, sid))
+        .is_some();
+    if !cookie_ok {
+        let token_ok = match &st.token {
+            Some(tok) => crate::auth::ct_eq(
+                headers
+                    .get("authorization")
+                    .and_then(|a| a.strip_prefix("Bearer "))
+                    .unwrap_or(""),
+                tok,
+            ),
+            // no bearer token and no login configured: open API (v0.5 behavior)
+            None => !st.auth.enabled(),
+        };
+        if !token_ok {
+            return respond(
+                &mut stream,
+                "401 Unauthorized",
+                "text/plain",
+                "not authenticated (bearer token or login required)\n",
             );
         }
     }
@@ -525,16 +713,22 @@ fn epoch() -> u64 {
         .unwrap_or(0)
 }
 
-pub fn serve(listen: &str, token: Option<String>, sched_file: &str) -> std::io::Result<()> {
+pub fn serve(
+    listen: &str,
+    token: Option<String>,
+    sched_file: &str,
+    auth: crate::auth::Cfg,
+) -> std::io::Result<()> {
     let listener = TcpListener::bind(listen)?;
     println!("iSMAIL API listening on http://{listen} (schedules: {sched_file})");
-    serve_on(listener, token, sched_file)
+    serve_on(listener, token, sched_file, auth)
 }
 
 pub fn serve_on(
     listener: TcpListener,
     token: Option<String>,
     sched_file: &str,
+    auth: crate::auth::Cfg,
 ) -> std::io::Result<()> {
     let initial: BTreeMap<u64, sched::Schedule> = sched::load(sched_file)
         .into_iter()
@@ -549,6 +743,13 @@ pub fn serve_on(
         schedules: Arc::new(Mutex::new(initial)),
         next_sched: Arc::new(Mutex::new(max_id)),
         sched_file: sched_file.to_string(),
+        auth,
+        sessions: std::sync::Arc::new(std::sync::Mutex::new(BTreeMap::new())),
+        oidc_rt: std::sync::Arc::new(std::sync::Mutex::new(crate::auth::OidcRuntime {
+            discovery: None,
+            jwks: None,
+            pending: BTreeMap::new(),
+        })),
     };
     {
         // scheduler thread: evaluates cron specs in-process (no host crons)
@@ -644,7 +845,13 @@ mod tests {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = l.local_addr().unwrap().to_string();
         std::thread::spawn(move || {
-            serve_on(l, Some("sekret".into()), "/tmp/ismail-test-sched.json").unwrap();
+            serve_on(
+                l,
+                Some("sekret".into()),
+                "/tmp/ismail-test-sched.json",
+                crate::auth::Cfg::default(),
+            )
+            .unwrap();
         });
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert_eq!(http_get(&addr, "/api/version", None).0, 401);
@@ -695,7 +902,7 @@ mod tests {
         let file = format!("/tmp/ismail-sched-test-{}.json", std::process::id());
         let f2 = file.clone();
         std::thread::spawn(move || {
-            serve_on(l, Some("sekret".into()), &f2).unwrap();
+            serve_on(l, Some("sekret".into()), &f2, crate::auth::Cfg::default()).unwrap();
         });
         std::thread::sleep(std::time::Duration::from_millis(100));
         // reject bad cron
@@ -734,6 +941,153 @@ mod tests {
         assert_eq!(c, 200);
         let (c, _) = http_req("DELETE", &addr, "/api/schedules/1", "sekret", "");
         assert_eq!(c, 404);
+        std::fs::remove_file(&file).ok();
+    }
+
+    /// raw request: caller supplies the extra header block verbatim (each line
+    /// ending in \r\n); returns (status, full response incl. headers)
+    fn raw_request(method: &str, addr: &str, path: &str, hdrs: &str, body: &str) -> (u16, String) {
+        let mut s = TcpStream::connect(addr).unwrap();
+        write!(
+            s,
+            "{method} {path} HTTP/1.1\r\nHost: x\r\n{hdrs}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let mut buf = String::new();
+        s.read_to_string(&mut buf).unwrap();
+        (buf[9..12].parse().unwrap(), buf)
+    }
+
+    #[test]
+    fn classic_login_session_flow() {
+        let file = format!("/tmp/ismail-sched-auth-{}.json", std::process::id());
+        let f2 = file.clone();
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            let acfg = crate::auth::Cfg {
+                user: Some("admin".into()),
+                pass: Some("hunter2".into()),
+                oidc: None,
+            };
+            serve_on(l, None, &f2, acfg).unwrap();
+        });
+        std::thread::sleep(std::time::Duration::from_millis(100));
+
+        // login configured WITHOUT a bearer token: API closed, whoami public
+        assert_eq!(http_get(&addr, "/api/runs", None).0, 401);
+        let (c, w) = http_get(&addr, "/api/whoami", None);
+        assert_eq!(c, 200);
+        assert!(w.contains("\"authed\":false") && w.contains("\"classic\":true"));
+
+        // wrong credentials rejected
+        let (c, _) = raw_request(
+            "POST",
+            &addr,
+            "/api/login",
+            "",
+            r#"{"user":"admin","password":"nope"}"#,
+        );
+        assert_eq!(c, 401);
+
+        // right credentials: HttpOnly session cookie issued
+        let (c, resp) = raw_request(
+            "POST",
+            &addr,
+            "/api/login",
+            "",
+            r#"{"user":"admin","password":"hunter2"}"#,
+        );
+        assert_eq!(c, 200);
+        let cookie = resp
+            .lines()
+            .find(|h| h.to_lowercase().starts_with("set-cookie: ismail_session="))
+            .and_then(|h| h.split('=').nth(1))
+            .map(|v| v.split(';').next().unwrap_or("").to_string())
+            .expect("Set-Cookie missing");
+        assert!(resp.to_lowercase().contains("httponly"));
+
+        // cookie opens the API (query-string routing also works)
+        let (c, _) = raw_request(
+            "GET",
+            &addr,
+            "/api/runs",
+            &format!("Cookie: ismail_session={cookie}\r\n"),
+            "",
+        );
+        assert_eq!(c, 200);
+        let (c, w) = raw_request(
+            "GET",
+            &addr,
+            "/api/whoami",
+            &format!("Cookie: ismail_session={cookie}\r\n"),
+            "",
+        );
+        assert_eq!(c, 200);
+        assert!(w.contains("\"authed\":true") && w.contains("\"admin\""));
+
+        // logout invalidates the session
+        let (c, _) = raw_request(
+            "POST",
+            &addr,
+            "/api/logout",
+            &format!("Cookie: ismail_session={cookie}\r\n"),
+            "",
+        );
+        assert_eq!(c, 200);
+        let (c, _) = raw_request(
+            "GET",
+            &addr,
+            "/api/runs",
+            &format!("Cookie: ismail_session={cookie}\r\n"),
+            "",
+        );
+        assert_eq!(c, 401);
+        std::fs::remove_file(&file).ok();
+    }
+
+    #[test]
+    fn oidc_guardrails() {
+        let file = format!("/tmp/ismail-sched-oidc-{}.json", std::process::id());
+        let f2 = file.clone();
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            let acfg = crate::auth::Cfg {
+                user: None,
+                pass: None,
+                oidc: Some(crate::auth::OidcCfg {
+                    issuer: "https://idp.invalid/realms/r".into(),
+                    client_id: "ismail".into(),
+                    client_secret: "s".into(),
+                    redirect: "http://x.invalid/api/oidc/callback".into(),
+                    allow_emails: None,
+                }),
+            };
+            serve_on(l, None, &f2, acfg).unwrap();
+        });
+        std::thread::sleep(std::time::Duration::from_millis(100));
+
+        // classic login unavailable in OIDC-only mode
+        let (c, _) = raw_request(
+            "POST",
+            &addr,
+            "/api/login",
+            "",
+            r#"{"user":"admin","password":"anything"}"#,
+        );
+        assert_eq!(c, 401);
+
+        // unknown/expired CSRF state rejected before any network use
+        let (c, b) = raw_request("GET", &addr, "/api/oidc/callback?code=x&state=nope", "", "");
+        assert_eq!(c, 401);
+        assert!(b.contains("state"));
+
+        // whoami advertises oidc, no classic form
+        let (c, w) = http_get(&addr, "/api/whoami", None);
+        assert_eq!(c, 200);
+        assert!(w.contains("\"oidc\":true") && w.contains("\"classic\":false"));
         std::fs::remove_file(&file).ok();
     }
 }

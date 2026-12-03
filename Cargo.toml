@@ -3,7 +3,7 @@ members = ["ui"]
 
 [package]
 name = "ismail"
-version = "0.6.1"
+version = "0.7.0"
 edition = "2021"
 description = "iSMAIL - Rust rewrite of imapsync with 100% command-line compatibility"
 license = "AGPL-3.0-or-later"
@@ -26,6 +26,18 @@ regex = "1"
 # accepted in scripts/osv-allow.toml only until this switch. We only need local
 # wall-clock for the scheduler and one log stamp.
 time = { version = "0.3", features = ["local-offset", "formatting", "parsing", "macros"] }
+# v0.7 login: OIDC + session auth. ureq (blocking, rustls+ring - same provider
+# as our IMAP TLS) for the IdP calls; jsonwebtoken for JWKS/RS256 id_token
+# checks; ring used directly for SystemRandom + SHA-256 (PKCE).
+ureq = { version = "3", features = ["json", "rustls-webpki-roots"] }
+jsonwebtoken = { version = "10", features = ["rust_crypto"] } # no default backend in v10; pure-Rust (aws_lc_rs needs C)
+ring = "0.17"
+
+[dev-dependencies]
+# test-only RSA keypair to sign fake OIDC id_tokens (never a shipped secret)
+rsa = "0.9"
+rand_core = { version = "0.6", features = ["getrandom"] }
+sha2 = { version = "0.10", features = ["oid"] } # oid: rsa Pkcs1v15Sign::new::<Sha256>
 
 # Size-tuned release build (image goal: one small static binary).
 # opt-level="s": network-bound work, so speed is not the bottleneck.

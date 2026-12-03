@@ -1,0 +1,103 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - heading "iSMAIL" [level=1] [ref=e3]
+    - generic [ref=e4]: operations
+    - generic [ref=e12]:
+      - generic [ref=e13]: testadmin
+      - button "logout" [ref=e14] [cursor=pointer]
+  - main [ref=e15]:
+    - generic [ref=e16]:
+      - heading "Ad-hoc sync" [level=2] [ref=e17]
+      - generic [ref=e18]:
+        - generic [ref=e19]:
+          - generic [ref=e20]:
+            - generic [ref=e21]:
+              - generic [ref=e22]: host1
+              - textbox [ref=e23]
+            - generic [ref=e24]:
+              - generic [ref=e25]: port1
+              - textbox "993" [ref=e26]
+            - generic [ref=e27]:
+              - generic [ref=e28]: user1
+              - textbox [ref=e29]
+            - generic [ref=e30]:
+              - generic [ref=e31]: password1
+              - textbox [ref=e32]
+          - generic [ref=e33]:
+            - checkbox [checked] [ref=e34]
+            - generic [ref=e35]: ssl1
+            - checkbox [ref=e36]
+            - generic [ref=e37]: gmail1
+        - generic [ref=e38]:
+          - generic [ref=e39]:
+            - generic [ref=e40]:
+              - generic [ref=e41]: host2
+              - textbox [ref=e42]
+            - generic [ref=e43]:
+              - generic [ref=e44]: port2
+              - textbox "993" [ref=e45]
+            - generic [ref=e46]:
+              - generic [ref=e47]: user2
+              - textbox [ref=e48]
+            - generic [ref=e49]:
+              - generic [ref=e50]: password2
+              - textbox [ref=e51]
+          - generic [ref=e52]:
+            - checkbox [checked] [ref=e53]
+            - generic [ref=e54]: ssl2
+            - checkbox [ref=e55]
+            - generic [ref=e56]: gmail2
+      - generic [ref=e57]:
+        - checkbox [checked] [ref=e58]
+        - generic [ref=e59]: dry
+        - checkbox [checked] [ref=e60]
+        - generic [ref=e61]: syncinternaldates
+        - checkbox [checked] [ref=e62]
+        - generic [ref=e63]: nofoldersizes
+        - checkbox [ref=e64]
+        - generic [ref=e65]: delete1 (dangerous)
+      - generic [ref=e66]:
+        - text: extra options (raw JSON, merged over the form - any CLI flag, e.g.
+        - code [ref=e67]: "{\"exclude\":[\"m{Werbung}\"]}"
+        - text: )
+      - 'textbox "{}" [ref=e68]'
+      - paragraph [ref=e69]:
+        - button "Start run" [ref=e70] [cursor=pointer]
+    - generic [ref=e71]:
+      - 'heading "Schedules (cron: min hour dom mon dow, local time - evaluated in-process, no host crons)" [level=2] [ref=e72]'
+      - table [ref=e73]:
+        - rowgroup [ref=e74]:
+          - row [ref=e75]:
+            - columnheader "id" [ref=e76]
+            - columnheader "name" [ref=e77]
+            - columnheader "spec" [ref=e78]
+            - columnheader "enabled" [ref=e79]
+            - columnheader "last fire" [ref=e80]
+            - columnheader [ref=e81]
+        - rowgroup
+      - generic [ref=e82]:
+        - generic [ref=e83]:
+          - generic [ref=e84]: name
+          - textbox "nightly" [ref=e85]
+        - generic [ref=e86]:
+          - generic [ref=e87]: cron spec
+          - textbox "30 2 * * *" [ref=e88]
+      - generic [ref=e89]: sync options (same JSON body as the form above)
+      - 'textbox "{\"host1\":\"imap.gmail.com\",\"gmail1\":true,\"user1\":\"...\",\"password1\":\"...\"}" [ref=e90]'
+      - paragraph [ref=e91]:
+        - button "Add schedule" [ref=e92] [cursor=pointer]
+    - generic [ref=e93]:
+      - heading [level=2] [ref=e94]:
+        - text: Runs
+        - button "refresh" [ref=e95] [cursor=pointer]
+      - table [ref=e96]:
+        - rowgroup [ref=e97]:
+          - row [ref=e98]:
+            - columnheader "id" [ref=e99]
+            - columnheader "source" [ref=e100]
+            - columnheader "dry" [ref=e101]
+            - columnheader "state" [ref=e102]
+            - columnheader "exit" [ref=e103]
+            - columnheader "started" [ref=e104]
+            - columnheader [ref=e105]
+        - rowgroup

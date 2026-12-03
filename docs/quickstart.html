@@ -47,7 +47,7 @@ ismail --host1 imap.gmail.com --user1 you@gmail.com --password1 'app-pass' --ssl
 cargo build --release --target x86_64-unknown-linux-musl
 
 <span class="c"># or build the image (~3 MB)</span>
-docker build -t ismail:0.6.1 --build-arg VERSION=0.6.1 .</code></pre>
+docker build -t ismail:0.7.0 --build-arg VERSION=0.7.0 .</code></pre>
 
   <h2>Serving the API, UI and scheduler</h2>
   <p><code>--serve</code> starts the long-running mode: HTTP API + embedded web UI + in-process
@@ -58,11 +58,20 @@ docker build -t ismail:0.6.1 --build-arg VERSION=0.6.1 .</code></pre>
     <tr><td><code>--listen &lt;addr:port&gt;</code></td><td>bind address</td><td><code>127.0.0.1:8120</code></td></tr>
     <tr><td><code>--apitoken &lt;T&gt;</code> / <code>--apitokenfile &lt;f&gt;</code></td><td>required bearer token for every request (file is trimmed)</td><td>none — <b>API is unauthenticated without one</b></td></tr>
     <tr><td><code>--schedulefile &lt;f&gt;</code></td><td>where schedules are persisted (atomic writes)</td><td><code>schedules.json</code></td></tr>
+    <tr><td><code>--authuser &lt;u&gt;</code> / <code>--authpassfile &lt;f&gt;</code></td><td>UI login with a username/password (browser gets a session cookie; scripts keep using the bearer token)</td><td>off</td></tr>
+    <tr><td><code>--oidc-issuer</code> + <code>--oidc-clientid</code> + <code>--oidc-clientsecretfile</code> + <code>--oidc-redirect</code></td><td>UI login via OIDC (Keycloak, Authentik, Entra ID …); optional <code>--oidc-allowemails a@x,b@y</code></td><td>off</td></tr>
   </table>
+  <div class="note"><b>UI login</b> — put a 600-mode password file next to the token file and add
+  <code>--authuser admin --authpassfile /data/authpass</code> to the command. For SSO, register a
+  confidential OIDC client with redirect URI <code>https://&lt;your-host&gt;/api/oidc/callback</code>
+  (PKCE is always on, but a client secret is required), then
+  <code>--oidc-issuer https://cloak.example.com/realms/main --oidc-clientid ismail
+  --oidc-clientsecretfile /data/oidcsecret --oidc-redirect https://&lt;your-host&gt;/api/oidc/callback</code>.
+  Sessions live 8 h in memory; a restart logs everyone out.</div>
   <pre><code>docker run -d --name ismail \
   -p 127.0.0.1:8120:8120 \
   -v ./ismail-data:/data \
-  ismail:0.6.1 \
+  ismail:0.7.0 \
     --serve --listen 0.0.0.0:8120 \
     --apitokenfile /data/token \
     --schedulefile /data/schedules.json</code></pre>
@@ -93,7 +102,7 @@ ismail --idle1 --optionsfile /data/gmail.flags   <span class="c"># the .flags fi
   <pre><code># docker-compose.yml
 services:
   ismail:
-    image: ismail:0.6.1
+    image: ismail:0.7.0
     restart: unless-stopped
     command:
       - --serve
@@ -116,7 +125,7 @@ services:
   never appear in the process list:</p>
   <pre><code>  <span class="c"># in the same docker-compose.yml</span>
   ismail-push:
-    image: ismail:0.6.1
+    image: ismail:0.7.0
     restart: unless-stopped
     command: ["--idle1", "--optionsfile", "/data/gmail.flags"]
     volumes: ["./data:/data"]   <span class="c"># gmail.flags: chmod 600, same care as the token</span></code></pre>
