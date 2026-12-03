@@ -35,19 +35,17 @@ jobs:
           fetch-depth: 0   # gitleaks scans the full history
       - name: secret scan (gitleaks, full git history - Annex A A.8.16)
         run: docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMG" detect --source /repo --config /repo/.gitleaks.toml -v --redact
-      - name: cargo fmt gate (all workspace members)
-        # rust:slim ships WITHOUT rustfmt/clippy components (verified CI run 25,
-        # 2026-12-03) - add them in-container like the clippy step below.
+      - name: fmt + clippy + tests via ./run (same commands as the local gate)
+        # One source of truth: the task runner at the repo root. rust:slim ships
+        # WITHOUT rustfmt/clippy (verified CI run 25, 2026-12-03), so the step adds
+        # the components the runner then requires. No wasm/ in a fresh checkout, so
+        # ./run lints and tests the engine with --no-default-features there; the
+        # embedded-UI pass runs locally and after the size-guard step rebuilds wasm/.
         run: docker run --rm -v "$PWD:/src" -w /src "$RUST_IMG"
-          sh -c 'rustup component add rustfmt && cargo fmt --all -- --check'
+          sh -c 'rustup component add rustfmt clippy && rustup target add wasm32-unknown-unknown
+                  && ./run lint && ./run test'
       - name: dependency vulnerability check (OSV.dev - Annex A control A.8.8)
         run: docker run --rm -v "$PWD:/src" -w /src python:3.12-alpine python3 scripts/osv-check.py
-      - name: clippy + cargo test
-        run: docker run --rm -v "$PWD:/src" -w /src "$RUST_IMG"
-          sh -c 'rustup component add clippy && rustup target add wasm32-unknown-unknown
-                  && cargo clippy -p ismail --no-default-features --all-targets -- -D warnings
-                  && cargo test -p ismail --no-default-features
-                  && cargo clippy -p ismail-ui --target wasm32-unknown-unknown -- -D warnings'
       - name: ui wasm build + release binary size guard (musl bytes, store-independent)
         run: |
           docker run --rm -e WBG -v "$PWD:/src" -w /src "$RUST_IMG" sh -c '
