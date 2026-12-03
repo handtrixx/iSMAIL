@@ -2,7 +2,7 @@
 
 <img src="docs/ismail-logo.svg" alt="iSMAIL logo: a ship catching mail-fish" width="120" align="right">
 
-**imapsync-compatible mail sync in one 3.1 MB static binary — CLI, web API, UI and cron scheduler.**
+**imapsync-compatible mail sync in one 3.9 MB static binary — CLI, web API, UI and cron scheduler.**
 
 iSMAIL is a from-scratch Rust rewrite of [imapsync](https://github.com/imapsync/imapsync):
 the same 325 option spellings, the same exit codes, the same statistics-style transcripts —
@@ -20,8 +20,8 @@ The numbers, all measured rather than claimed:
   starts a sync the second the server pushes `EXISTS` — a capability imapsync never had
 - **4/4 production mailboxes** produce identical `--dry` copy plans side by side with imapsync 2.326
 - **Real sync parity**: 12/12 messages transferred on live test accounts, destination Message-ID sets identical, rerun transfers 0
-- **3.13 MB** `scratch` image: static musl binary, embedded TLS roots (`rustls` + `webpki-roots`), runs as uid 65534, OCI-labelled
-- **30 tests** (unit + mock-IMAP-server e2e), `clippy -D warnings` and a full serve/API/UI smoke test in CI
+- **3.93 MB** `scratch` image: static musl binary, embedded TLS roots (`rustls` + `webpki-roots`), runs as uid 65534, OCI-labelled
+- **47 tests** (unit, mock-IMAP-server end-to-end incl. failure injection, HTTP API + login/OIDC), `clippy -D warnings` and a full serve/API/UI smoke test in CI
 
 ## Quickstart
 
@@ -144,11 +144,13 @@ via workflow dispatch. Push to Gitea `main` — it mirrors to GitHub; never forc
 
 ## Status
 
-`v0.5.0` — CLI contract, sync engine, web API, UI, scheduler and IDLE push mode are complete
-and verified against live systems (see the numbers above; the 0.4.1 line added the parity fixes
-and docs). Swapping a *production* imapsync deployment over is a deliberate choice: run iSMAIL
-beside it with `--dry` until the plans match, then cut over — the recommended prod shape is one
-`--idle1` push container plus a nightly scheduled sweep.
+`v0.7.3` — CLI contract, sync engine, web API, web UI (classic and OIDC login), in-app
+scheduler, IDLE push mode and the session/token auth gate are complete and verified against live
+systems: 47 tests, the Stalwart-backed e2e round trip, and 4/4 production mailboxes matching
+imapsync 2.326 on `--dry` (see the numbers above). Swapping a *production* imapsync deployment
+over is a deliberate choice: run iSMAIL beside it with `--dry` until the plans match, then cut
+over — the recommended prod shape is one `--idle1` push container plus a nightly scheduled sweep,
+with a bearer token for scripts and `--authuser`/OIDC for the browser.
 
 ## Security & compliance — no badges, real work
 
@@ -161,9 +163,10 @@ lives in the open:
   plaintext fallback with `--sslN`), loopback bind by default, bearer auth on every endpoint,
   credential-redacted transcripts, `scratch` image (no shell, no package manager), non-root uid,
   one small static auditable binary
-- real controls with receipts: every CI run scans all 70 locked dependencies against OSV.dev
-  (fail-on-hit, dated accepted-risk register — control A.8.8), pinned toolchains, image↔commit
-  OCI labels, clippy `-D warnings`, 33 tests incl. failure-injection e2e
+- real controls with receipts: every CI run queries OSV.dev for every crate in `Cargo.lock`
+  (254 today; fail-on-hit, dated accepted-risk register — control A.8.8), pinned toolchains, image↔commit
+  OCI labels, clippy `-D warnings`, 47 tests incl. mock-server failure injection, the Stalwart
+  e2e round trip on schedule and a full API/UI smoke test against the built image
 - [SECURITY.md](SECURITY.md) for disclosure, and a
   [control-by-control compliance page](https://handtrixx.github.io/iSMAIL/compliance.html)
   that lists what we implement **and** what we honestly don't

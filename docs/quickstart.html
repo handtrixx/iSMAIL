@@ -47,7 +47,7 @@ ismail --host1 imap.gmail.com --user1 you@gmail.com --password1 'app-pass' --ssl
   <pre><code><span class="c"># build (needs only the Rust toolchain + musl target)</span>
 cargo build --release --target x86_64-unknown-linux-musl
 
-<span class="c"># or build the image (~3 MB)</span>
+<span class="c"># or build the image (~4 MB)</span>
 docker build -t ismail:0.7.3 --build-arg VERSION=0.7.3 .</code></pre>
 
   <h2>Serving the API, UI and scheduler</h2>
