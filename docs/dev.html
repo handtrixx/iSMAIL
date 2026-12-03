@@ -106,6 +106,17 @@ python3 scripts/osv-check.py  # supply-chain gate, see below
     <li><b>gitleaks:</b> commit hygiene; the allowlist matches only captured test canaries.</li>
     <li><b>CI images:</b> <code>rust:&#42;-slim</code> has no rustfmt/clippy/curl — the workflow installs
     what it needs in-job (see <code>.gitea/workflows/ci.yml</code>).</li>
+    <li><b>Pipeline shape (v0.8+):</b> the OSV check is its own job parallel to <code>test</code>;
+    <code>image-and-ui</code> and <code>e2e</code> wait for both. The two rust steps mount named
+    volumes <code>ismail-cargo-registry</code> + <code>ismail-cargo-target</code> — the dind daemon
+    persists them, so dependency compiles are reused between runs (invalidate with
+    <code>docker volume rm ismail-cargo-registry ismail-cargo-target</code>). Docker layer caches
+    on the same daemon already speed up the image build. Pushes that only touch
+    <code>docs/**</code>, <code>README.md</code> or <code>SECURITY.md</code> skip the pipeline
+    (<code>paths-ignore</code>).</li>
+    <li><b>Dev profile:</b> <code>[profile.dev] debug = "line-tables-only"</code> keeps
+    <code>target/debug</code> about half the size with faster linking (backtraces still resolve).
+    <code>./run clean</code> wipes the whole <code>target/</code> (~5 GB).</li>
   </ul>
 
   <h2>CI and the e2e round trip</h2>

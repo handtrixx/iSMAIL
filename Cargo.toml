@@ -46,6 +46,11 @@ sha2 = { version = "0.10", features = ["oid"] } # oid: rsa Pkcs1v15Sign::new::<S
 # Applies to the wasm ui crate too (keeps the embedded app.wasm small).
 # unicode regex tables stay in: folder-name regex parity with imapsync beats
 # a few hundred KB (regex feature-trimming measured to save nothing).
+# line-tables-only debuginfo: ~half the target/debug footprint and faster dev
+# linking; backtraces still resolve, only variable-level debugging is lost.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 opt-level = "s"
 lto = "fat"

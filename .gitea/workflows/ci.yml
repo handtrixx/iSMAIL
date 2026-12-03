@@ -9,6 +9,12 @@ name: CI
 on:
   push:
     branches: [main]
+    # docs/markdown pushes touch nothing that can affect the binary, API or UI -
+    # they skip the full gate (code paths stay fully gated; PRs always run).
+    paths-ignore:
+      - 'docs/**'
+      - 'README.md'
+      - 'SECURITY.md'
   pull_request:
   workflow_dispatch:
   schedule:
@@ -24,10 +30,14 @@ env:
 
 jobs:
   test:
-    # fmt gate, secret scan, dependency vulns, clippy + unit tests.
+    # fmt gate, secret scan, clippy + unit tests, wasm + musl size guard.
     # Unit tests run --no-default-features here: the wasm UI assets (wasm/) are
     # generated in the size-guard step below / the Docker build, not needed for
     # the sync logic this job covers (mock IMAP server tests).
+    # The dind daemon persists NAMED VOLUMES between runs, so the cargo registry
+    # and target dir are cached: only this crate recompiles per push, ~250 deps
+    # do not. Invalidate (e.g. after a toolchain bump oddity):
+    #   docker volume rm ismail-cargo-registry ismail-cargo-target
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -41,14 +51,16 @@ jobs:
         # the components the runner then requires. No wasm/ in a fresh checkout, so
         # ./run lints and tests the engine with --no-default-features there; the
         # embedded-UI pass runs locally and after the size-guard step rebuilds wasm/.
-        run: docker run --rm -v "$PWD:/src" -w /src "$RUST_IMG"
+        run: docker run --rm -v "$PWD:/src" -w /src
+          -v ismail-cargo-registry:/usr/local/cargo/registry
+          -v ismail-cargo-target:/src/target "$RUST_IMG"
           sh -c 'rustup component add rustfmt clippy && rustup target add wasm32-unknown-unknown
                   && ./run lint && ./run test'
-      - name: dependency vulnerability check (OSV.dev - Annex A control A.8.8)
-        run: docker run --rm -v "$PWD:/src" -w /src python:3.12-alpine python3 scripts/osv-check.py
       - name: ui wasm build + release binary size guard (musl bytes, store-independent)
         run: |
-          docker run --rm -e WBG -v "$PWD:/src" -w /src "$RUST_IMG" sh -c '
+          docker run --rm -e WBG -v "$PWD:/src" -w /src
+            -v ismail-cargo-registry:/usr/local/cargo/registry
+            -v ismail-cargo-target:/src/target "$RUST_IMG" sh -c '
             set -e  # run-18 lesson: without it a missing curl cascaded into a confusing include_bytes failure
             apt-get update -qq >/dev/null 2>&1
             apt-get install -y -qq --no-install-recommends musl-tools curl >/dev/null 2>&1  # rust:slim has no curl
@@ -65,8 +77,18 @@ jobs:
             echo "musl release binary (with embedded wasm UI): $b bytes (wasm alone: $w)"
             [ "$b" -lt 6500000 ] || { echo "binary over 6.5 MB (3.15 MB without UI) - check ui crate size"; exit 1; }'
 
+  osv:
+    # Dependency vulnerability check (OSV.dev - Annex A control A.8.8). Own job:
+    # it only needs the checkout + Cargo.lock, so it runs parallel to test and
+    # keeps its ~75 s of OSV.dev queries off the critical path.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: dependency vulnerability check (OSV.dev - Annex A control A.8.8)
+        run: docker run --rm -v "$PWD:/src" -w /src python:3.12-alpine python3 scripts/osv-check.py
+
   image-and-ui:
-    needs: test
+    needs: [test, osv]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -170,7 +192,7 @@ jobs:
     # dedup (3 arrive, the Message-ID duplicate must not), verify idempotent
     # rerun, clean both sides. Secrets are repo Actions secrets (kb gitea-instance).
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    needs: test
+    needs: [test, osv]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
