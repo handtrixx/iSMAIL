@@ -15,6 +15,8 @@ WORKDIR /s
 COPY Cargo.toml Cargo.lock ./
 COPY ui/Cargo.toml ui/
 COPY ui/src ui/src
+# the root package manifest must parse even though only ui is built here
+COPY src ./src
 RUN cargo build -p ismail-ui --target wasm32-unknown-unknown --release
 RUN grep -A1 'name = "wasm-bindgen"' Cargo.lock | grep -q "version = \"$WBG\"" \
  && curl -sL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$WBG/wasm-bindgen-$WBG-x86_64-unknown-linux-musl.tar.gz" \
@@ -31,6 +33,7 @@ RUN apt-get update \
 WORKDIR /s
 COPY Cargo.toml Cargo.lock ./
 COPY ui/Cargo.toml ui/
+COPY ui/src ui/src
 COPY src ./src
 COPY static ./static
 COPY spec ./spec
