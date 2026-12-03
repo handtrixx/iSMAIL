@@ -36,7 +36,10 @@ jobs:
       - name: secret scan (gitleaks, full git history - Annex A A.8.16)
         run: docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMG" detect --source /repo --config /repo/.gitleaks.toml -v --redact
       - name: cargo fmt gate (all workspace members)
-        run: docker run --rm -v "$PWD:/src" -w /src "$RUST_IMG" cargo fmt --all -- --check
+        # rust:slim ships WITHOUT rustfmt/clippy components (verified CI run 25,
+        # 2026-12-03) - add them in-container like the clippy step below.
+        run: docker run --rm -v "$PWD:/src" -w /src "$RUST_IMG"
+          sh -c 'rustup component add rustfmt && cargo fmt --all -- --check'
       - name: dependency vulnerability check (OSV.dev - Annex A control A.8.8)
         run: docker run --rm -v "$PWD:/src" -w /src python:3.12-alpine python3 scripts/osv-check.py
       - name: clippy + cargo test
