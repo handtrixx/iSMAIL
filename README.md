@@ -2,7 +2,7 @@
 
 <img src="docs/ismail-logo.svg" alt="iSMAIL logo: a ship catching mail-fish" width="120" align="right">
 
-**imapsync-compatible mail sync in one 4.7 MB static binary — CLI, web API, UI and cron scheduler.**
+**imapsync-compatible mail sync in one 4.9 MB static binary — CLI, web API, UI and cron scheduler.**
 
 iSMAIL is a from-scratch Rust rewrite of [imapsync](https://github.com/imapsync/imapsync):
 the same 325 option spellings, the same exit codes, the same statistics-style transcripts —
@@ -20,7 +20,7 @@ The numbers, all measured rather than claimed:
   starts a sync the second the server pushes `EXISTS` — a capability imapsync never had
 - **4/4 production mailboxes** produce identical `--dry` copy plans side by side with imapsync 2.326
 - **Real sync parity**: 12/12 messages transferred on live test accounts, destination Message-ID sets identical, rerun transfers 0
-- **4.7 MB** static musl binary in a `scratch` image (CI-measured, size-guarded at 6.5 MB): embedded TLS roots (`rustls` + `webpki-roots`) and embedded Tabler-styled UI assets, runs as uid 65534, OCI-labelled
+- **4.9 MB** static musl binary in a `scratch` image (CI-measured, size-guarded at 6.5 MB): embedded TLS roots (`rustls` + `webpki-roots`) and embedded Tabler-styled UI assets, runs as uid 65534, OCI-labelled
 - **47 tests** (unit, mock-IMAP-server end-to-end incl. failure injection, HTTP API + login/OIDC), `clippy -D warnings` and a full serve/API/UI smoke test in CI
 
 ## Quickstart
