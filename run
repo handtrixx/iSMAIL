@@ -288,6 +288,13 @@ cmd_smoke() {
         "$(status -c "$dir/cookies" -X POST -H 'Content-Type: application/json' -d "{\"user\":\"$user\",\"password\":\"$pass\"}" "$base/api/login")"
     check "session cookie opens the API" "200" "$(status -b "$dir/cookies" "$base/api/runs")"
     check "unknown api path -> 404" "404" "$(status -H "Authorization: Bearer $token" "$base/api/nope")"
+    check "logs without token -> 401" "401" "$(status "$base/api/logs")"
+    local cfgb; cfgb="$(body -H "Authorization: Bearer $token" "$base/api/config")"
+    echo "$cfgb" | grep -q '"listen"' || die "  FAIL config body has no listen: $cfgb"
+    if echo "$cfgb" | grep -q "$token"; then die "  FAIL /api/config leaks the bearer token"; fi
+    body -H "Authorization: Bearer $token" "$base/api/logs" | grep -q "server started" \
+        || die "  FAIL event log missing the boot event"
+    say "  ok   /api/logs + /api/config: gated, shaped, no secret leakage"
     if [ -d wasm ]; then
         body "$base/" | grep -q '<title>iSMAIL - operations</title>' || die "  FAIL UI not served at /"
         say "  ok   UI served at /"

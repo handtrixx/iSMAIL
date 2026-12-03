@@ -42,8 +42,8 @@ Or run the image (see [`docs/quickstart.html`](https://handtrixx.github.io/iSMAI
 for volume permissions and security notes):
 
 ```sh
-docker build -t ismail:0.7.3 --build-arg VERSION=0.7.3 .
-docker run -d -p 127.0.0.1:8120:8120 -v ./ismail-data:/data ismail:0.7.3 \
+docker build -t ismail:0.9.0 --build-arg VERSION=0.9.0 .
+docker run -d -p 127.0.0.1:8120:8120 -v ./ismail-data:/data ismail:0.9.0 \
   --serve --listen 0.0.0.0:8120 --apitokenfile /data/token --schedulefile /data/schedules.json
 ```
 
@@ -53,7 +53,7 @@ the UI and the schedule firing itself (no host crons; the binary doubles as its 
 ```yaml
 services:
   ismail:
-    image: ismail:0.7.3
+    image: ismail:0.9.0
     restart: unless-stopped
     command: [--serve, --listen, "0.0.0.0:8120", --apitokenfile, /data/token,
               --schedulefile, /data/schedules.json]
@@ -147,7 +147,9 @@ via workflow dispatch. Push to Gitea `main` — it mirrors to GitHub; never forc
 
 ## Status
 
-`v0.7.3` — CLI contract, sync engine, web API, web UI (classic and OIDC login), in-app
+`v0.9.0` — CLI contract, sync engine, web API, web dashboard (sidebar navigation:
+overview, ad-hoc sync, runs with live transcripts, schedules, server log, settings; classic
+and OIDC login, dark/light theme), in-app
 scheduler, IDLE push mode and the session/token auth gate are complete and verified against live
 systems: 47 tests, the Stalwart-backed e2e round trip, and 4/4 production mailboxes matching
 imapsync 2.326 on `--dry` (see the numbers above). Swapping a *production* imapsync deployment

@@ -9,12 +9,34 @@
      data-bs-theme on the html element (no Tabler JS is loaded - all
      interactivity is the Leptos app below). License: static/vendor/LICENSE.tabler. -->
 <link rel="stylesheet" href="/tabler.min.css">
+<!-- honor the theme saved by the UI (Settings / topbar toggle) before the
+     wasm app boots, so switching away from dark has no flash of dark -->
+<script>try{if(localStorage.getItem('ismail-theme')==='light')document.documentElement.setAttribute('data-bs-theme','light');}catch(e){}</script>
 <style>
 :root{--mono:ui-monospace,Menlo,Consolas,monospace}
 pre.log{background:var(--tblr-bg-surface-secondary);border:1px solid var(--tblr-border-color);
 border-radius:var(--tblr-border-radius);padding:12px;font-family:var(--mono);font-size:12.5px;
 overflow:auto;max-height:420px;white-space:pre-wrap;color:var(--tblr-body-color)}
 textarea.mono{font-family:var(--mono)}
+/* v0.9 dashboard shell: below lg the Tabler vertical sidebar becomes a slide-in
+   drawer - the Leptos app toggles .app-open/.show (no Bootstrap JS exists here) */
+@media (max-width: 991.98px){
+  .page>.app-sidebar{position:fixed;top:0;left:0;bottom:0;width:15rem;display:flex;
+    z-index:1050;padding:0;transform:translateX(-15rem);transition:transform .18s ease;
+    background:var(--tblr-navbar-bg,var(--tblr-body-bg));box-shadow:0 .5rem 2rem rgba(0,0,0,.4);overflow-y:auto}
+  .page>.app-sidebar.app-open{transform:none}
+  /* Tabler's mobile navbar rules lay out the aside like a collapsing top bar -
+     the drawer needs a plain vertical stack, so force the box model here */
+  .page>.app-sidebar>.container-fluid{display:flex!important;flex-flow:column nowrap!important;
+    align-items:stretch;justify-content:flex-start;max-width:none;margin:0;padding:1rem}
+  .page>.app-sidebar .navbar-collapse{margin-top:0;width:100%!important;flex:0 0 auto!important;
+    flex-basis:auto!important}
+  .page>.app-sidebar .navbar-nav{width:100%}
+  .app-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:1040}
+}
+@media (min-width: 992px){
+  .app-backdrop{display:none}
+}
 </style>
 </head>
 <body>

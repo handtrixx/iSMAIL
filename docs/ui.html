@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Web UI &amp; scheduler — iSMAIL</title>
-<meta name="description" content="iSMAIL web UI walkthrough: ad-hoc sync runs with live transcripts, run history, and cron schedules managed in the browser.">
+<meta name="description" content="iSMAIL web dashboard walkthrough: overview with stat cards, ad-hoc sync runs with live transcripts, run history, cron schedules, server log and settings — all in the browser.">
 <link rel="stylesheet" href="docs.css">
 <link rel="icon" type="image/svg+xml" href="ismail-logo.svg">
 </head>
@@ -21,12 +21,17 @@
   </nav>
 
   <p>Point a browser at the server root (default <code>http://127.0.0.1:8120/</code>). The whole
-  UI is one page baked into the binary — no CDN, no external assets: even the stylesheet
+  UI is baked into the binary — no CDN, no external assets: even the stylesheet
   (the vendored <b>Tabler</b> dashboard theme, MIT) is served from the same binary. It talks to
   the same <a href="api.html">HTTP API</a>, so anything you can do here you can script.</p>
-  <p>The dashboard (v0.8) leads with stat cards — total runs, succeeded, failed/running, enabled
-  schedules — followed by the ad-hoc sync form, the schedule table and the run history with
-  status badges. Everything runs dark by default.</p>
+  <p>Since v0.9 the UI is a full dashboard: a sidebar navigates six pages —
+  <b>Overview</b> (stat cards: total runs, succeeded, failed/running, enabled schedules — plus the
+  five most recent runs and the schedule summary), <b>Ad-hoc sync</b>, <b>Runs</b> (history with
+  status badges + live transcripts), <b>Schedules</b>, <b>Server log</b> and <b>Settings</b>.
+  The top bar shows the page title, a dark/light theme switch (saved in the browser) and the
+  signed-in user. Runs refresh every 15 s without a reload, and the sidebar shows a badge while
+  any run is in flight. The mobile layout turns the sidebar into a slide-in drawer — no JavaScript
+  framework anywhere: the dashboard is web assembly, all Rust.</p>
 
   <h2>Sign in</h2>
   <p>The UI authenticates with a session cookie, never with the bearer token — a browser cannot
@@ -37,19 +42,19 @@
   address on <code>127.0.0.1</code> or put the port behind a reverse proxy. A token-only server
   (<code>--apitoken</code> without a UI login) has nothing to sign in with and says so on the page.</p>
 
-  <h2>Run tab: ad-hoc syncs</h2>
+  <h2>Ad-hoc sync page</h2>
   <p>The form covers the everyday flags: host/user/password for both sides, ports,
   <code>ssl1/ssl2</code>, the <code>gmail1/gmail2</code> presets, <code>dry</code>,
   <code>syncinternaldates</code>, <code>nofoldersizes</code> and <code>delete1</code>.
   The <b>extra options</b> box takes any further CLI options as a JSON object
   (<code>{"exclude":["Trash"],"regextrans2":["s/^INBOX\\./X/"]}</code>) — it is merged into the
   request, so the form is a shortcut, not a cage.</p>
-  <p>Press <b>run</b> and the transcript streams below the <b>Runs</b> table while the sync works —
-  the same imapsync-style output you would get on the CLI. Scheduled runs appear in that table too
-  (source <code>sched:&lt;id&gt;</code>), which turns the page into a live view of your nightly
-  mail sync instead of a blind cron.</p>
+  <p>Press <b>Start run</b> and the UI jumps straight to the <b>Runs</b> page with the new run's
+  transcript open — it streams while the sync works, the same imapsync-style output you would get
+  on the CLI. Scheduled runs appear in that table too (source <code>sched:&lt;id&gt;</code>), which
+  turns the page into a live view of your nightly mail sync instead of a blind cron.</p>
 
-  <h2>Schedule tab: cron without crons</h2>
+  <h2>Schedules page</h2>
   <p>Add a schedule with a name, a 5-field cron spec and the options as a JSON object (identical
   to the <code>POST /api/sync</code> body — the form placeholder shows the shape). Each schedule
   row can be disabled/enabled or deleted. The scheduler lives <i>inside</i> the process: it ticks
@@ -58,6 +63,14 @@
   <div class="note">Schedules store their options — including passwords — in the schedule file so
   they can replay unattended. Protect that file (permissions, backup location) and prefer
   revocable app passwords. Details on the <a href="quickstart.html">security notes</a>.</div>
+
+  <h2>Server log &amp; settings pages</h2>
+  <p>The <b>Server log</b> page tails the in-memory event log (<code>/api/logs</code>): server
+  boot, every run start/finish with its exit code, schedule changes and login attempts — the
+  300 most recent stamped lines, no file needed. <b>Settings</b> shows read-only server info
+  (<code>/api/config</code>: version, listen address, schedule file, uptime) and which
+  authentication modes are on. It is a deliberate security readout: an <i>open</i> server (no
+  login, no token) gets a visible warning right there. Secrets never travel to the browser.</p>
 
   <h2>Why in-app scheduling?</h2>
   <p>Mail sync at its core is a fragile loop of credentials, flaky networks and long transcripts.

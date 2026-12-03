@@ -7,6 +7,9 @@
 //!   POST /api/sync             -> {"run_id":N}   body = {"host1":"...", "dry":true, ...}
 //!   GET  /api/runs             -> run summaries
 //!   GET  /api/runs/<id>/log    -> full transcript (text/plain, grows while running)
+//!   GET  /api/logs             -> server event log (ring buffer, newest last)
+//!   GET  /api/config           -> read-only server info (version, listen, auth
+//!                                  modes, uptime) - secrets are never included
 //! Auth: optional bearer token (--apitoken / --apitokenfile). Bind to 127.0.0.1
 //! by default; expose via reverse proxy with TLS. Static UI assets (GET /,
 //! /app.js, /app.wasm) stay public - a browser cannot attach a bearer header
@@ -14,7 +17,7 @@
 
 use crate::{options, sched, sync, VERSION};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -48,6 +51,24 @@ struct State {
     auth: crate::auth::Cfg,
     sessions: crate::auth::Sessions,
     oidc_rt: crate::auth::OidcState,
+    // v0.9 dashboard: server event log for the UI Logs page (ring buffer),
+    // plus listen/started for the read-only Settings page (/api/config).
+    event_log: Arc<Mutex<VecDeque<String>>>,
+    listen: String,
+    started: u64,
+}
+
+/// Append one stamped line to the in-memory server event log (Logs page).
+/// Ring buffer of the last 300 events; messages must never contain secrets.
+fn log_event(st: &State, msg: &str) {
+    let stamp = sched::now_local()
+        .format(sched::STAMP_FMT)
+        .unwrap_or_default();
+    let mut q = st.event_log.lock().unwrap();
+    q.push_back(format!("{stamp} {msg}"));
+    while q.len() > 300 {
+        q.pop_front();
+    }
 }
 
 /// persist the schedule table after every change (crash-safe via rename)
@@ -141,6 +162,10 @@ fn start_run(
             },
         );
     }
+    log_event(
+        st,
+        &format!("run {id} started (dry {}, source {source})", cfg.dry),
+    );
     let st2 = st.clone();
     std::thread::spawn(move || {
         let _guard = st2.sync_lock.lock().unwrap(); // serialize syncs
@@ -160,11 +185,14 @@ fn start_run(
                 1
             }
         };
-        let mut runs = st2.runs.lock().unwrap();
-        if let Some(r) = runs.get_mut(&id) {
-            r.meta.state = "done".into();
-            r.meta.exit = Some(code);
+        {
+            let mut runs = st2.runs.lock().unwrap();
+            if let Some(r) = runs.get_mut(&id) {
+                r.meta.state = "done".into();
+                r.meta.exit = Some(code);
+            }
         }
+        log_event(&st2, &format!("run {id} finished (exit {code})"));
     });
     Ok(id)
 }
@@ -396,6 +424,7 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
         let u = v.get("user").and_then(|x| x.as_str()).unwrap_or("");
         let p = v.get("password").and_then(|x| x.as_str()).unwrap_or("");
         if !crate::auth::check_login(&st.auth, u, p) {
+            log_event(st, &format!("login failed for {u:?}"));
             return respond(
                 &mut stream,
                 "401 Unauthorized",
@@ -404,6 +433,7 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
             );
         }
         let sid = crate::auth::create_session(&st.sessions, u, 8 * 3600);
+        log_event(st, &format!("login ok for {u:?}"));
         return respond_cookie(
             &mut stream,
             "200 OK",
@@ -570,6 +600,7 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
                     }
                     st.schedules.lock().unwrap().insert(id, s.clone());
                     persist(st);
+                    log_event(st, &format!("schedule #{id} added ({})", s.name));
                     respond(
                         &mut stream,
                         "201 Created",
@@ -628,6 +659,7 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
                     *s = next.clone();
                     drop(guard);
                     persist(st);
+                    log_event(st, &format!("schedule #{id} updated"));
                     respond(
                         &mut stream,
                         "200 OK",
@@ -645,6 +677,7 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
             let removed = st.schedules.lock().unwrap().remove(&id).is_some();
             if removed {
                 persist(st);
+                log_event(st, &format!("schedule #{id} deleted"));
             }
             respond(
                 &mut stream,
@@ -656,6 +689,37 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
                     "\"no such schedule\""
                 },
             )
+        }
+        ("GET", "/api/logs") => {
+            let q = st.event_log.lock().unwrap();
+            let items: Vec<String> = q
+                .iter()
+                .map(|l| serde_json::to_string(l).unwrap_or_default())
+                .collect();
+            respond(
+                &mut stream,
+                "200 OK",
+                "application/json",
+                &format!("[{}]", items.join(",")),
+            )
+        }
+        ("GET", "/api/config") => {
+            // read-only server info for the Settings page: modes, not secrets.
+            let open = !st.auth.enabled() && st.token.is_none();
+            let b = format!(
+                "{{\"version\":\"{VERSION}\",\"contract\":{},\"listen\":\"{}\",\"sched_file\":\"{}\",\"started\":{},\"uptime\":{},\"runs\":{},\"auth\":{{\"classic\":{},\"oidc\":{},\"token\":{},\"open\":{}}}}}",
+                options::contract().len(),
+                st.listen,
+                st.sched_file,
+                st.started,
+                epoch().saturating_sub(st.started),
+                st.runs.lock().unwrap().len(),
+                st.auth.user.is_some(),
+                st.auth.oidc.is_some(),
+                st.token.is_some(),
+                open
+            );
+            respond(&mut stream, "200 OK", "application/json", &b)
         }
         ("GET", "/api/runs") => {
             let runs = st.runs.lock().unwrap();
@@ -767,6 +831,10 @@ pub fn serve_on(
         .map(|s| (s.id, s))
         .collect();
     let max_id = initial.keys().copied().max().unwrap_or(0);
+    let listen = listener
+        .local_addr()
+        .map(|a| a.to_string())
+        .unwrap_or_else(|_| "unknown".into());
     let st = State {
         runs: Arc::new(Mutex::new(BTreeMap::new())),
         next_id: Arc::new(Mutex::new(0)),
@@ -782,7 +850,14 @@ pub fn serve_on(
             jwks: None,
             pending: BTreeMap::new(),
         })),
+        event_log: Arc::new(Mutex::new(VecDeque::new())),
+        listen: listen.clone(),
+        started: epoch(),
     };
+    log_event(
+        &st,
+        &format!("server started on {listen} (schedules: {sched_file})"),
+    );
     {
         // scheduler thread: evaluates cron specs in-process (no host crons)
         let st2 = st.clone();
@@ -891,6 +966,22 @@ mod tests {
         assert_eq!(code, 200);
         assert!(body.contains(VERSION));
         assert_eq!(http_get(&addr, "/api/runs", Some("sekret")).0, 200);
+        // v0.9 dashboard endpoints: event log + read-only server info
+        assert_eq!(http_get(&addr, "/api/logs", None).0, 401);
+        assert_eq!(http_get(&addr, "/api/config", None).0, 401);
+        let (code, logs) = http_get(&addr, "/api/logs", Some("sekret"));
+        assert_eq!(code, 200);
+        assert!(
+            logs.contains("server started"),
+            "event log has the boot line"
+        );
+        let (code, cfg) = http_get(&addr, "/api/config", Some("sekret"));
+        assert_eq!(code, 200);
+        assert!(cfg.contains(VERSION) && cfg.contains("\"auth\""));
+        assert!(
+            !cfg.contains("sekret"),
+            "/api/config must never carry the token"
+        );
         assert_eq!(http_get(&addr, "/api/nope", Some("sekret")).0, 404);
         // static UI is public even when a token is configured (browser loads
         // of app.js/app.wasm carry no bearer header)
@@ -977,6 +1068,10 @@ mod tests {
         assert_eq!(c, 200);
         let (c, _) = http_req("DELETE", &addr, "/api/schedules/1", "sekret", "");
         assert_eq!(c, 404);
+        // the event log recorded the schedule lifecycle (v0.9 Logs page)
+        let (c, b) = http_get(&addr, "/api/logs", Some("sekret"));
+        assert_eq!(c, 200);
+        assert!(b.contains("schedule #1 added") && b.contains("schedule #1 deleted"));
         std::fs::remove_file(&file).ok();
     }
 
