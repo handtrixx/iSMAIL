@@ -12,3 +12,14 @@
 id = "RUSTSEC-2024-0436"
 package = "paste"
 review-by = "2027-03-01"
+
+# RUSTSEC-2023-0071 (rsa 0.9.x, Marvin timing attack, fix only in 0.10):
+# DEV-DEPENDENCY ONLY - used in unit tests to sign throwaway id_tokens. It is
+# not in the shipped binary: runtime RS256 verification uses ring (see
+# src/auth.rs verify_id_token via ring RsaPublicKeyComponents, added exactly
+# to drop jsonwebtoken's flagged rust_crypto subtree). No attack surface: keys
+# are generated per test.
+[[accept]]
+id = "RUSTSEC-2023-0071"
+package = "rsa"
+review-by = "2027-03-01"

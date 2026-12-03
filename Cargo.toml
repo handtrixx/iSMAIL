@@ -3,7 +3,7 @@ members = ["ui"]
 
 [package]
 name = "ismail"
-version = "0.7.0"
+version = "0.7.1"
 edition = "2021"
 description = "iSMAIL - Rust rewrite of imapsync with 100% command-line compatibility"
 license = "AGPL-3.0-or-later"
@@ -27,10 +27,12 @@ regex = "1"
 # wall-clock for the scheduler and one log stamp.
 time = { version = "0.3", features = ["local-offset", "formatting", "parsing", "macros"] }
 # v0.7 login: OIDC + session auth. ureq (blocking, rustls+ring - same provider
-# as our IMAP TLS) for the IdP calls; jsonwebtoken for JWKS/RS256 id_token
-# checks; ring used directly for SystemRandom + SHA-256 (PKCE).
+# as our IMAP TLS) for the IdP calls. RS256 id_token verification goes through
+# ring directly (RsaPublicKeyComponents from JWKS n/e): jsonwebtoken's rust_crypto
+# backend dragged in rsa 0.9 + crypto-bigint + curve25519-dalek, all flagged by
+# OSV on 2026-12-03 with no semver-compatible fix - ring is already our crypto
+# provider and none of that tree ships.
 ureq = { version = "3", features = ["json", "rustls-webpki-roots"] }
-jsonwebtoken = { version = "10", features = ["rust_crypto"] } # no default backend in v10; pure-Rust (aws_lc_rs needs C)
 ring = "0.17"
 
 [dev-dependencies]

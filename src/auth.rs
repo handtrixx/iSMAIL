@@ -268,31 +268,87 @@ pub fn callback(cfg: &Cfg, rt: &OidcState, code: &str, state: &str) -> Result<St
     Ok(user)
 }
 
-/// parse JWKS by kid and validate iss/aud/exp/alg; returns the claims
+/// verify the RS256 signature with ring against the JWKS key, then validate
+/// iss/aud/exp (+60 s leeway) ourselves - no JWT crate in the runtime tree.
 pub fn verify_id_token(cfg: &Cfg, rt: &OidcState, id_token: &str) -> Result<Value, String> {
     let oidc = cfg.oidc.as_ref().ok_or("oidc not configured")?;
-    let header =
-        jsonwebtoken::decode_header(id_token).map_err(|e| format!("id_token header: {e}"))?;
-    if header.alg != jsonwebtoken::Algorithm::RS256 {
-        return Err(format!(
-            "only RS256 id_tokens accepted, got {:?}",
-            header.alg
-        ));
+    let parts: Vec<&str> = id_token.split('.').collect();
+    if parts.len() != 3 {
+        return Err("id_token is not a JWT".into());
     }
-    let kid = header.kid.ok_or("id_token header lacks kid")?;
+    let header: Value = serde_json::from_str(&String::from_utf8_lossy(
+        &URL_SAFE_NO_PAD
+            .decode(parts[0])
+            .map_err(|e| e.to_string())?,
+    ))
+    .map_err(|e| format!("id_token header: {e}"))?;
+    if header.get("alg").and_then(Value::as_str) != Some("RS256") {
+        return Err("only RS256 id_tokens accepted".into());
+    }
+    let kid = header
+        .get("kid")
+        .and_then(Value::as_str)
+        .ok_or("id_token header lacks kid")?;
     let d = discovery(cfg, rt)?;
     let jwks_json = jwks(cfg, rt, &s(&d, "jwks_uri")?)?;
-    let jwks: jsonwebtoken::jwk::JwkSet =
-        serde_json::from_value(jwks_json).map_err(|e| format!("jwks invalid: {e}"))?;
-    let jwk = jwks.find(&kid).ok_or("no JWKS key for this kid")?;
-    let key: jsonwebtoken::DecodingKey = jwk.try_into().map_err(|e| format!("jwk key: {e}"))?;
+    let key = jwks_json
+        .get("keys")
+        .and_then(Value::as_array)
+        .and_then(|ks| {
+            ks.iter().find(|k| {
+                k.get("kty").and_then(Value::as_str) == Some("RSA")
+                    && k.get("kid").and_then(Value::as_str) == Some(kid)
+            })
+        })
+        .ok_or("no JWKS RSA key for this kid")?;
+    // ring takes the JWK's raw big-endian n/e directly (RsaPublicKeyComponents) -
+    // no DER/SPKI wrapping needed. RSA_PKCS1_2048_8192_SHA256 is the plain
+    // PKCS#1 v1.5 + SHA-256 algorithm with the key-size floor raised to 2048,
+    // which every real IdP (Keycloak/authentik/Entra) RS256 key satisfies.
+    let n = URL_SAFE_NO_PAD
+        .decode(key.get("n").and_then(Value::as_str).ok_or("jwk lacks n")?)
+        .map_err(|e| format!("jwk n: {e}"))?;
+    let e = URL_SAFE_NO_PAD
+        .decode(key.get("e").and_then(Value::as_str).ok_or("jwk lacks e")?)
+        .map_err(|e| format!("jwk e: {e}"))?;
+    let sig = URL_SAFE_NO_PAD
+        .decode(parts[2])
+        .map_err(|e| format!("id_token sig: {e}"))?;
+    let pub_key = ring::signature::RsaPublicKeyComponents { n: &n, e: &e };
+    pub_key
+        .verify(
+            &ring::signature::RSA_PKCS1_2048_8192_SHA256,
+            format!("{}.{}", parts[0], parts[1]).as_bytes(),
+            &sig,
+        )
+        .map_err(|_| "id_token signature invalid".to_string())?;
 
-    let mut v = jsonwebtoken::Validation::new(jsonwebtoken::Algorithm::RS256);
-    v.set_issuer(&[oidc.issuer.as_str()]);
-    v.set_audience(&[oidc.client_id.as_str()]);
-    jsonwebtoken::decode::<Value>(id_token, &key, &v)
-        .map(|data| data.claims)
-        .map_err(|e| format!("id_token validation failed: {e}"))
+    let claims: Value = serde_json::from_str(&String::from_utf8_lossy(
+        &URL_SAFE_NO_PAD
+            .decode(parts[1])
+            .map_err(|e| e.to_string())?,
+    ))
+    .map_err(|e| format!("id_token claims: {e}"))?;
+    if claims.get("iss").and_then(Value::as_str) != Some(oidc.issuer.as_str()) {
+        return Err("id_token iss mismatch".into());
+    }
+    let aud_ok = match claims.get("aud") {
+        Some(Value::String(a)) => a == &oidc.client_id,
+        Some(Value::Array(list)) => list
+            .iter()
+            .any(|a| a.as_str() == Some(oidc.client_id.as_str())),
+        _ => false,
+    };
+    if !aud_ok {
+        return Err("id_token aud mismatch".into());
+    }
+    let now = now_ts();
+    match claims.get("exp").and_then(Value::as_i64) {
+        Some(exp) if exp + 60 >= now => {}
+        Some(_) => return Err("id_token expired".into()),
+        None => return Err("id_token lacks exp".into()),
+    }
+    Ok(claims)
 }
 
 fn jwks(_cfg: &Cfg, rt: &OidcState, uri: &str) -> Result<Value, String> {
@@ -421,6 +477,21 @@ mod tests {
         assert_eq!(
             claims.get("email").and_then(|x| x.as_str()),
             Some("Niklas@Example.com")
+        );
+    }
+
+    #[test]
+    fn id_token_verify_rejects_tampered_signature() {
+        let (cfg, rt, token) = oidc_fixture("ismail", 300);
+        let mut parts: Vec<String> = token.split('.').map(str::to_string).collect();
+        // flip one bit inside the signature (first char to the other nibble)
+        let c = parts[2].chars().next().unwrap();
+        let flipped = if c == 'A' { 'B' } else { 'A' };
+        parts[2] = format!("{flipped}{}", &parts[2][1..]);
+        let tampered = parts.join(".");
+        assert!(
+            verify_id_token(&cfg, &rt, &tampered).is_err(),
+            "tampered sig accepted"
         );
     }
 

@@ -42,8 +42,8 @@ Or run the image (see [`docs/quickstart.html`](https://handtrixx.github.io/iSMAI
 for volume permissions and security notes):
 
 ```sh
-docker build -t ismail:0.7.0 --build-arg VERSION=0.7.0 .
-docker run -d -p 127.0.0.1:8120:8120 -v ./ismail-data:/data ismail:0.7.0 \
+docker build -t ismail:0.7.1 --build-arg VERSION=0.7.1 .
+docker run -d -p 127.0.0.1:8120:8120 -v ./ismail-data:/data ismail:0.7.1 \
   --serve --listen 0.0.0.0:8120 --apitokenfile /data/token --schedulefile /data/schedules.json
 ```
 
@@ -53,7 +53,7 @@ the UI and the schedule firing itself (no host crons; the binary doubles as its 
 ```yaml
 services:
   ismail:
-    image: ismail:0.7.0
+    image: ismail:0.7.1
     restart: unless-stopped
     command: [--serve, --listen, "0.0.0.0:8120", --apitokenfile, /data/token,
               --schedulefile, /data/schedules.json]
