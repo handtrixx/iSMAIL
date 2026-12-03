@@ -87,7 +87,10 @@ def main():
             m.select("INBOX")
             typ, data = m.search(None, "TEXT", f'"ismail e2e {tag}"')
             if typ == "OK" and data[0].strip():
-                m.store(data[0], "+FLAGS", "\\Deleted")
+                # Stalwart wants one comma-separated sequence set; the space
+                # list imaplib returns parses as separate args (2026-12-03:
+                # BAD Unsupported message data item name).
+                m.store(b",".join(data[0].split()), "+FLAGS", "\\Deleted")
                 m.expunge()
             m.logout()
         print("cleaned both sides")
