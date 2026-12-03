@@ -5,9 +5,18 @@ use crate::imap::Imap;
 use crate::options::Parsed;
 
 pub struct Config {
-    pub h1: String, pub p1: u16, pub u1: String, pub pw1: String, pub tls1: bool,
-    pub h2: String, pub p2: u16, pub u2: String, pub pw2: String, pub tls2: bool,
-    pub tok1: Option<String>, pub tok2: Option<String>,
+    pub h1: String,
+    pub p1: u16,
+    pub u1: String,
+    pub pw1: String,
+    pub tls1: bool,
+    pub h2: String,
+    pub p2: u16,
+    pub u2: String,
+    pub pw2: String,
+    pub tls2: bool,
+    pub tok1: Option<String>,
+    pub tok2: Option<String>,
     pub dry: bool,
     pub delete1: bool,
     pub sync_duplicates: bool,
@@ -26,16 +35,24 @@ fn port_or(values: &std::collections::HashMap<String, String>, key: &str, dflt: 
 /// imapsync's Options/specific presets do - host, port, implicit TLS.
 pub fn apply_presets(p: &Parsed, cfg: &mut Config) {
     if p.flags.get("gmail1").copied().unwrap_or(false) {
-        cfg.h1 = "imap.gmail.com".into(); cfg.p1 = 993; cfg.tls1 = true;
+        cfg.h1 = "imap.gmail.com".into();
+        cfg.p1 = 993;
+        cfg.tls1 = true;
     }
     if p.flags.get("gmail2").copied().unwrap_or(false) {
-        cfg.h2 = "imap.gmail.com".into(); cfg.p2 = 993; cfg.tls2 = true;
+        cfg.h2 = "imap.gmail.com".into();
+        cfg.p2 = 993;
+        cfg.tls2 = true;
     }
     if p.flags.get("office1").copied().unwrap_or(false) {
-        cfg.h1 = "outlook.office365.com".into(); cfg.p1 = 993; cfg.tls1 = true;
+        cfg.h1 = "outlook.office365.com".into();
+        cfg.p1 = 993;
+        cfg.tls1 = true;
     }
     if p.flags.get("office2").copied().unwrap_or(false) {
-        cfg.h2 = "outlook.office365.com".into(); cfg.p2 = 993; cfg.tls2 = true;
+        cfg.h2 = "outlook.office365.com".into();
+        cfg.p2 = 993;
+        cfg.tls2 = true;
     }
 }
 
@@ -74,7 +91,10 @@ pub fn config_from(p: &Parsed) -> Config {
 /// imapsync --automap: a source folder with a special-use flag maps to the
 /// destination folder carrying the same flag (first one in LIST order,
 /// matching imapsync's "already assigned" behaviour).
-pub fn automap_special(src_flags: &[String], dst_folders: &[(Vec<String>, String)]) -> Option<String> {
+pub fn automap_special(
+    src_flags: &[String],
+    dst_folders: &[(Vec<String>, String)],
+) -> Option<String> {
     for flag in ["\\sent", "\\trash", "\\drafts", "\\junk"] {
         if !src_flags.iter().any(|f| f.eq_ignore_ascii_case(flag)) {
             continue;
@@ -104,7 +124,10 @@ pub fn map_folder(f1: &str, cfg: &Config) -> String {
         // imapsync style s<delim>pattern<delim>replacement<delim>[flags]
         if let Some(body) = re.strip_prefix('s') {
             if let Some(delim) = body.chars().next() {
-                if let Some(inner) = body.get(delim.len_utf8()..).and_then(|b| b.strip_suffix(delim)) {
+                if let Some(inner) = body
+                    .get(delim.len_utf8()..)
+                    .and_then(|b| b.strip_suffix(delim))
+                {
                     if let Some((pat, rep)) = inner.split_once(delim) {
                         f2 = f2.replace(pat, rep);
                     }
@@ -155,7 +178,14 @@ pub fn selected_folders(mut list: Vec<String>, cfg: &Config) -> Vec<String> {
 /// Transient-error retries, imapsync-style: connection/TLS/IO failures are
 /// retried 3 times with growing backoff. Auth rejections (LOGIN NO) are NOT
 /// retried - they are permanent.
-fn connect(host: &str, port: u16, user: &str, pw: &str, token: Option<&str>, tls: bool) -> std::io::Result<Imap> {
+fn connect(
+    host: &str,
+    port: u16,
+    user: &str,
+    pw: &str,
+    token: Option<&str>,
+    tls: bool,
+) -> std::io::Result<Imap> {
     let mut last_err = None;
     for attempt in 0..3u64 {
         match try_connect(host, port, user, pw, token, tls) {
@@ -172,14 +202,23 @@ fn connect(host: &str, port: u16, user: &str, pw: &str, token: Option<&str>, tls
     Err(last_err.unwrap())
 }
 
-fn try_connect(host: &str, port: u16, user: &str, pw: &str, token: Option<&str>, tls: bool) -> std::io::Result<Imap> {
+fn try_connect(
+    host: &str,
+    port: u16,
+    user: &str,
+    pw: &str,
+    token: Option<&str>,
+    tls: bool,
+) -> std::io::Result<Imap> {
     let (mut c, _greeting) = Imap::connect(host, port, tls)?;
     c.capability()?;
     if tls && port != 993 {
         if c.starttls_offered() {
             c.starttls(host)?;
         } else {
-            return Err(std::io::Error::other(format!("{host}: no STARTTLS capability and port is not 993")));
+            return Err(std::io::Error::other(format!(
+                "{host}: no STARTTLS capability and port is not 993"
+            )));
         }
     }
     c.send_id(); // GMX insists on RFC 2971 ID before LOGIN ("Unsafe Login" otherwise)
@@ -196,8 +235,22 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<crat
     let t0 = std::time::Instant::now();
     let start_wall = crate::report::now_wall();
     crate::report::preamble(out, cfg, crate::options::contract().len());
-    let mut src = connect(&cfg.h1, cfg.p1, &cfg.u1, &cfg.pw1, cfg.tok1.as_deref(), cfg.tls1)?;
-    let mut dst = connect(&cfg.h2, cfg.p2, &cfg.u2, &cfg.pw2, cfg.tok2.as_deref(), cfg.tls2)?;
+    let mut src = connect(
+        &cfg.h1,
+        cfg.p1,
+        &cfg.u1,
+        &cfg.pw1,
+        cfg.tok1.as_deref(),
+        cfg.tls1,
+    )?;
+    let mut dst = connect(
+        &cfg.h2,
+        cfg.p2,
+        &cfg.u2,
+        &cfg.pw2,
+        cfg.tok2.as_deref(),
+        cfg.tls2,
+    )?;
     let src_folders = src.list()?;
     let dst_folders = dst.list()?;
     crate::report::folders_listing(out, "Host1: folders list:", &src_folders);
@@ -205,23 +258,42 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<crat
     let src_folder_flags = src_folders.clone();
     let dst_folders_list = dst_folders.clone();
     let f1s = selected_folders(src_folders.into_iter().map(|(_, n)| n).collect(), cfg);
-    let known2: std::collections::HashSet<String> = dst_folders.iter().map(|(_, n)| n.clone()).collect();
+    let known2: std::collections::HashSet<String> =
+        dst_folders.iter().map(|(_, n)| n.clone()).collect();
     let mut s = crate::report::Stats {
-        folders_total: f1s.len(), folders_synced: 0, transferred: 0, skipped: 0,
-        dup1: 0, dup2: 0, void1: 0, void2: 0, not_in_h1: 0, deleted1: 0, deleted2: 0,
-        bytes_xfer: 0, bytes_skip: 0, biggest: 0, secs: 0.0,
-        start_wall, end_wall: String::new(),
+        folders_total: f1s.len(),
+        folders_synced: 0,
+        transferred: 0,
+        skipped: 0,
+        dup1: 0,
+        dup2: 0,
+        void1: 0,
+        void2: 0,
+        not_in_h1: 0,
+        deleted1: 0,
+        deleted2: 0,
+        bytes_xfer: 0,
+        bytes_skip: 0,
+        biggest: 0,
+        secs: 0.0,
+        start_wall,
+        end_wall: String::new(),
     };
     let n = f1s.len();
-    let src_flags: std::collections::HashMap<String, Vec<String>> =
-        src_folder_flags.into_iter().map(|(fl, n)| (n, fl)).collect();
+    let src_flags: std::collections::HashMap<String, Vec<String>> = src_folder_flags
+        .into_iter()
+        .map(|(fl, n)| (n, fl))
+        .collect();
     for (i, f1) in f1s.iter().enumerate() {
         let f2 = {
             let m = map_folder(f1, cfg);
             if m == *f1 {
                 // identity mapping: let special-use automap override (imapsync does)
-                automap_special(src_flags.get(f1).map(Vec::as_slice).unwrap_or(&[]), &dst_folders_list)
-                    .unwrap_or(m)
+                automap_special(
+                    src_flags.get(f1).map(Vec::as_slice).unwrap_or(&[]),
+                    &dst_folders_list,
+                )
+                .unwrap_or(m)
             } else {
                 m
             }
@@ -244,8 +316,15 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<crat
             d_void = voids;
             d_dup = dups;
         } else {
-            let _ = writeln!(out, "Host2: folder [{f2}] doesn't exist, will be created{}",
-                if cfg.dry { " (not really since --dry mode)" } else { "" });
+            let _ = writeln!(
+                out,
+                "Host2: folder [{f2}] doesn't exist, will be created{}",
+                if cfg.dry {
+                    " (not really since --dry mode)"
+                } else {
+                    ""
+                }
+            );
             if !cfg.dry {
                 dst.create(&f2)?;
                 n2 = dst.select(&f2)?;
@@ -257,7 +336,9 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<crat
         let mut seen_src: std::collections::HashSet<String> = Default::default();
         for uid in uids {
             let meta = src.uid_fetch_meta(uid)?;
-            let mid = meta.header.as_deref()
+            let mid = meta
+                .header
+                .as_deref()
                 .and_then(message_id)
                 .unwrap_or_default();
             if mid.is_empty() {
@@ -283,7 +364,10 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<crat
                 matched += 1;
                 s.skipped += 1;
                 s.dup2 += 1;
-                let _ = writeln!(out, "Host2: msguid [{mid}] found in both folders: [{f1}] and [{f2}], not copied");
+                let _ = writeln!(
+                    out,
+                    "Host2: msguid [{mid}] found in both folders: [{f1}] and [{f2}], not copied"
+                );
                 continue;
             }
             s.transferred += 1;
@@ -303,8 +387,14 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<crat
                 s.deleted1 += 1;
             }
         }
-        let _ = writeln!(out, "Host1: folder [{f1}] selected {n1} messages, duplicates {f_dup1}");
-        let _ = writeln!(out, "Host2: folder [{f2}] selected {n2} messages, duplicates {d_dup}");
+        let _ = writeln!(
+            out,
+            "Host1: folder [{f1}] selected {n1} messages, duplicates {f_dup1}"
+        );
+        let _ = writeln!(
+            out,
+            "Host2: folder [{f2}] selected {n2} messages, duplicates {d_dup}"
+        );
         // imapsync counts identified (headered, deduped) host2 messages missing on host1
         s.not_in_h1 += (n2 as usize).saturating_sub(d_void + d_dup + matched);
         s.folders_synced += 1;
@@ -320,7 +410,9 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<crat
 /// Message-ID set of every message in the currently selected destination folder.
 /// Message-ID set + counts of headerless and duplicate-message-id messages
 /// (imapsync's "void (noheader)" and "duplicates" per folder).
-fn header_index(c: &mut Imap) -> std::io::Result<(std::collections::HashSet<String>, usize, usize)> {
+fn header_index(
+    c: &mut Imap,
+) -> std::io::Result<(std::collections::HashSet<String>, usize, usize)> {
     let mut set = std::collections::HashSet::new();
     let mut voids = 0usize;
     let mut dups = 0usize;
@@ -362,7 +454,11 @@ pub fn idle_loop(
         let round_ok = match run(cfg, out) {
             Ok(_stats) => true,
             Err(e) => {
-                let _ = writeln!(out, "Idle: sync round failed: {e} - retrying in {}s", backoff.as_secs());
+                let _ = writeln!(
+                    out,
+                    "Idle: sync round failed: {e} - retrying in {}s",
+                    backoff.as_secs()
+                );
                 false
             }
         };
@@ -383,23 +479,41 @@ pub fn idle_loop(
         );
         // persistent watch: renew without consuming a round, reconnect on drops
         loop {
-            match connect(&cfg.h1, cfg.p1, &cfg.u1, &cfg.pw1, cfg.tok1.as_deref(), cfg.tls1)
-                .and_then(|mut c| {
-                    c.select("INBOX")?;
-                    c.idle(idle_wait)
-                })
-            {
+            match connect(
+                &cfg.h1,
+                cfg.p1,
+                &cfg.u1,
+                &cfg.pw1,
+                cfg.tok1.as_deref(),
+                cfg.tls1,
+            )
+            .and_then(|mut c| {
+                c.select("INBOX")?;
+                c.idle(idle_wait)
+            }) {
                 Ok(crate::imap::IdleEvent::Exists) => {
-                    let _ = writeln!(out, "Idle: push (EXISTS) on INBOX of {} - syncing now", cfg.h1);
+                    let _ = writeln!(
+                        out,
+                        "Idle: push (EXISTS) on INBOX of {} - syncing now",
+                        cfg.h1
+                    );
                     break;
                 }
                 Ok(crate::imap::IdleEvent::Renew) => continue, // re-issue IDLE (< 29 min server cap)
                 Ok(crate::imap::IdleEvent::Dropped) => {
-                    let _ = writeln!(out, "Idle: server closed the IDLE session - reconnecting in {}s", backoff.as_secs());
+                    let _ = writeln!(
+                        out,
+                        "Idle: server closed the IDLE session - reconnecting in {}s",
+                        backoff.as_secs()
+                    );
                     std::thread::sleep(backoff);
                 }
                 Err(e) => {
-                    let _ = writeln!(out, "Idle: watch connection failed: {e} - retrying in {}s", backoff.as_secs());
+                    let _ = writeln!(
+                        out,
+                        "Idle: watch connection failed: {e} - retrying in {}s",
+                        backoff.as_secs()
+                    );
                     std::thread::sleep(backoff);
                 }
             }

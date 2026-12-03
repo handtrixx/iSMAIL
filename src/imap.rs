@@ -12,7 +12,7 @@ impl<T: Read + Write> ReadWrite for T {}
 
 #[derive(Debug)]
 pub struct Reply {
-    pub status: String, // OK | NO | BAD
+    pub status: String,      // OK | NO | BAD
     pub status_text: String, // full tagged line (APPENDUID etc.)
     pub lines: Vec<String>,
     pub literal: Option<Vec<u8>>, // single literal payload (FETCH/APPEND flows)
@@ -28,8 +28,8 @@ pub struct Imap {
 
 #[derive(Debug, PartialEq)]
 pub enum IdleEvent {
-    Exists, // push: new mail (or other untagged EXISTS)
-    Renew,  // wait elapsed - caller re-issues IDLE (servers time IDLE out ~29 min)
+    Exists,  // push: new mail (or other untagged EXISTS)
+    Renew,   // wait elapsed - caller re-issues IDLE (servers time IDLE out ~29 min)
     Dropped, // server ended the session (BYE/EOF/early tagged reply)
 }
 
@@ -51,7 +51,13 @@ impl Imap {
         let tcp = TcpStream::connect((host, port))?;
         tcp.set_read_timeout(Some(Duration::from_secs(60)))?;
         tcp.set_write_timeout(Some(Duration::from_secs(60)))?;
-        let mut im = Imap { stream: Box::new(tcp.try_clone()?), sock: tcp.try_clone()?, base: Some(tcp), tag: 0, caps: vec![] };
+        let mut im = Imap {
+            stream: Box::new(tcp.try_clone()?),
+            sock: tcp.try_clone()?,
+            base: Some(tcp),
+            tag: 0,
+            caps: vec![],
+        };
         if implicit_tls && port == 993 {
             im.upgrade_tls(host)?;
         }
@@ -72,9 +78,10 @@ impl Imap {
     }
 
     pub fn upgrade_tls(&mut self, host: &str) -> std::io::Result<()> {
-        let tcp = self.base.take().ok_or_else(|| {
-            std::io::Error::other("connection already upgraded")
-        })?;
+        let tcp = self
+            .base
+            .take()
+            .ok_or_else(|| std::io::Error::other("connection already upgraded"))?;
         let mut roots = rustls::RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         let cfg = rustls::ClientConfig::builder()
@@ -113,7 +120,8 @@ impl Imap {
         if std::env::var_os("ISMAIL_DEBUG").is_some() {
             eprintln!("[{tag}>] {}", redact_secrets(cmd));
         }
-        self.stream.write_all(format!("{tag} {cmd}\r\n").as_bytes())?;
+        self.stream
+            .write_all(format!("{tag} {cmd}\r\n").as_bytes())?;
         self.stream.flush()?;
         let r = self.collect(tag.clone());
         if std::env::var_os("ISMAIL_DEBUG").is_some() {
@@ -154,8 +162,17 @@ impl Imap {
                 continue;
             }
             if line.starts_with(&tag) {
-                let status = line.split_whitespace().nth(1).unwrap_or("BAD").to_uppercase();
-                return Ok(Reply { status, status_text: line, lines, literal });
+                let status = line
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("BAD")
+                    .to_uppercase();
+                return Ok(Reply {
+                    status,
+                    status_text: line,
+                    lines,
+                    literal,
+                });
             }
             lines.push(line.clone());
             // literal announcement at end of line: {NNN} or {NNN+}
@@ -214,7 +231,10 @@ impl Imap {
         let q = quoted(mbox);
         let r = self.command(&format!("SELECT {q}"))?;
         if r.status != "OK" {
-            return Err(std::io::Error::other(format!("SELECT {mbox}: {}", r.status)));
+            return Err(std::io::Error::other(format!(
+                "SELECT {mbox}: {}",
+                r.status
+            )));
         }
         Ok(r.lines
             .iter()
@@ -234,7 +254,10 @@ impl Imap {
         // hard error on NO/BAD (same class as the SEARCH fix below): a failed
         // LIST must never look like "this account has no folders".
         if r.status != "OK" {
-            return Err(std::io::Error::other(format!("LIST failed: {}", r.status_text)));
+            return Err(std::io::Error::other(format!(
+                "LIST failed: {}",
+                r.status_text
+            )));
         }
         let mut out = Vec::new();
         for l in r.lines {
@@ -263,7 +286,10 @@ impl Imap {
         // must NEVER be treated as an empty mailbox - silent message skipping.
         // Hard error -> exit 1, retry later.
         if r.status != "OK" {
-            return Err(std::io::Error::other(format!("UID SEARCH failed: {}", r.status_text)));
+            return Err(std::io::Error::other(format!(
+                "UID SEARCH failed: {}",
+                r.status_text
+            )));
         }
         let mut out = Vec::new();
         if let Some(line) = r.lines.iter().find(|l| l.starts_with("* SEARCH")) {
@@ -281,7 +307,10 @@ impl Imap {
             "UID FETCH {uid} (UID FLAGS INTERNALDATE RFC822.SIZE BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])"
         ))?;
         if r.status != "OK" {
-            return Err(std::io::Error::other(format!("UID FETCH {uid}: {}", r.status)));
+            return Err(std::io::Error::other(format!(
+                "UID FETCH {uid}: {}",
+                r.status
+            )));
         }
         let joined = r.lines.join(" ");
         let mut f = parse_fetch(&joined).unwrap_or(FetchItem {
@@ -299,9 +328,13 @@ impl Imap {
     pub fn uid_fetch_body(&mut self, uid: u64) -> std::io::Result<Vec<u8>> {
         let r = self.command(&format!("UID FETCH {uid} (BODY.PEEK[])"))?;
         if r.status != "OK" {
-            return Err(std::io::Error::other(format!("UID FETCH {uid} body: {}", r.status)));
+            return Err(std::io::Error::other(format!(
+                "UID FETCH {uid} body: {}",
+                r.status
+            )));
         }
-        r.literal.ok_or_else(|| std::io::Error::other("no body literal"))
+        r.literal
+            .ok_or_else(|| std::io::Error::other("no body literal"))
     }
 
     /// APPEND with INTERNALDATE + flags; returns (dest_uid, validity) if APPENDUID supported.
@@ -324,7 +357,11 @@ impl Imap {
         } else {
             format!(" \"{internaldate}\"")
         };
-        let cmd = format!("{tag} APPEND {}{fl}{dt} {{{}}}\r\n", quoted(mbox), msg.len());
+        let cmd = format!(
+            "{tag} APPEND {}{fl}{dt} {{{}}}\r\n",
+            quoted(mbox),
+            msg.len()
+        );
         self.stream.write_all(cmd.as_bytes())?;
         self.stream.flush()?;
         // Wait for the continuation request before sending the literal. Stalwart
@@ -336,7 +373,9 @@ impl Imap {
                 break;
             }
             if line.starts_with(&tag) {
-                return Err(std::io::Error::other(format!("APPEND rejected early: {line}")));
+                return Err(std::io::Error::other(format!(
+                    "APPEND rejected early: {line}"
+                )));
             }
         }
         self.stream.write_all(msg)?;
@@ -344,7 +383,10 @@ impl Imap {
         self.stream.flush()?;
         let r = self.collect(tag.clone())?;
         if r.status != "OK" {
-            return Err(std::io::Error::other(format!("APPEND {}: {}", mbox, r.status)));
+            return Err(std::io::Error::other(format!(
+                "APPEND {}: {}",
+                mbox, r.status
+            )));
         }
         // tagged line: "a1 OK [APPENDUID <validity> <uid>] appended"
         Ok(r.status_text
@@ -355,15 +397,13 @@ impl Imap {
     }
 
     pub fn uid_store(&mut self, uid: u64, op: &str, flags: &[String]) -> std::io::Result<()> {
-        let r = self.command(&format!(
-            "UID STORE {uid} {op} ({})",
-            flags.join(" ")
-        ))?;
+        let r = self.command(&format!("UID STORE {uid} {op} ({})", flags.join(" ")))?;
         // the --delete1 path runs through STORE+EXPUNGE: a refused flag write must
         // not let a transcript claim a source message was deleted when it was not.
         if r.status != "OK" {
             return Err(std::io::Error::other(format!(
-                "UID STORE {uid}: {}", r.status_text
+                "UID STORE {uid}: {}",
+                r.status_text
             )));
         }
         Ok(())
@@ -386,7 +426,8 @@ impl Imap {
         if std::env::var_os("ISMAIL_DEBUG").is_some() {
             eprintln!("[{tag}>] IDLE (wait {}s)", wait.as_secs());
         }
-        self.stream.write_all(format!("{tag} IDLE\r\n").as_bytes())?;
+        self.stream
+            .write_all(format!("{tag} IDLE\r\n").as_bytes())?;
         self.stream.flush()?;
         let cont = self.read_line()?;
         if !cont.starts_with('+') {
@@ -402,17 +443,26 @@ impl Imap {
                 Ok(line) if line.to_uppercase().contains("BYE") => break IdleEvent::Dropped,
                 Ok(line) if line.starts_with(&tag) => break IdleEvent::Dropped,
                 Ok(_) => continue, // other untagged (RECENT/EXPUNGE/FETCH): keep waiting
-                Err(e) if matches!(e.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) => {
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                    ) =>
+                {
                     break IdleEvent::Renew;
                 }
                 Err(e) => {
-                    self.sock.set_read_timeout(Some(Duration::from_secs(60))).ok();
+                    self.sock
+                        .set_read_timeout(Some(Duration::from_secs(60)))
+                        .ok();
                     return Err(e);
                 }
             }
         };
         // DONE + drain the tagged completion (best effort - some servers just close)
-        self.sock.set_read_timeout(Some(Duration::from_secs(10))).ok();
+        self.sock
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .ok();
         let _ = self.stream.write_all(b"DONE\r\n");
         let _ = self.stream.flush();
         for _ in 0..8 {
@@ -422,7 +472,9 @@ impl Imap {
                 Err(_) => break,
             }
         }
-        self.sock.set_read_timeout(Some(Duration::from_secs(60))).ok();
+        self.sock
+            .set_read_timeout(Some(Duration::from_secs(60)))
+            .ok();
         Ok(ev)
     }
 
@@ -475,7 +527,12 @@ fn parse_list(rest: &str) -> Option<(Vec<String>, String)> {
         if i >= b.len() {
             return None;
         }
-        flags = b[start..i].iter().collect::<String>().split_whitespace().map(str::to_string).collect();
+        flags = b[start..i]
+            .iter()
+            .collect::<String>()
+            .split_whitespace()
+            .map(str::to_string)
+            .collect();
         i += 1;
     }
     // read one token: quoted (with \ escapes), NIL word, or literal {N}
@@ -503,7 +560,12 @@ fn parse_list(rest: &str) -> Option<(Vec<String>, String)> {
                 while *i < b.len() && b[*i] != '}' {
                     *i += 1;
                 }
-                let n: usize = b[st + 1..*i].iter().collect::<String>().trim_end_matches('+').parse().ok()?;
+                let n: usize = b[st + 1..*i]
+                    .iter()
+                    .collect::<String>()
+                    .trim_end_matches('+')
+                    .parse()
+                    .ok()?;
                 *i += 1;
                 if b.get(*i).copied() == Some('\r') {
                     *i += 1;
@@ -542,7 +604,15 @@ fn parse_fetch(s: &str) -> Option<FetchItem> {
         .unwrap_or_default();
     let flags: Vec<String> = s
         .find("FLAGS (")
-        .map(|i| s[i + 7..].split(')').next().unwrap_or("").split_whitespace().map(str::to_string).collect())
+        .map(|i| {
+            s[i + 7..]
+                .split(')')
+                .next()
+                .unwrap_or("")
+                .split_whitespace()
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_default();
     Some(FetchItem {
         uid,
@@ -603,7 +673,8 @@ mod tests {
         );
         // modified-UTF7 name as Gmail sends it
         assert_eq!(
-            parse_list(r#"(\Drafts \HasNoChildren) "/" "[Google Mail]/Entw&APw-rfe""#).map(|(_, n)| n),
+            parse_list(r#"(\Drafts \HasNoChildren) "/" "[Google Mail]/Entw&APw-rfe""#)
+                .map(|(_, n)| n),
             Some("[Google Mail]/Entw&APw-rfe".to_string())
         );
     }

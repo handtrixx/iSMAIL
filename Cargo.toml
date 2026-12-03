@@ -1,9 +1,20 @@
+[workspace]
+members = ["ui"]
+
 [package]
 name = "ismail"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 description = "iSMAIL - Rust rewrite of imapsync with 100% command-line compatibility"
 license = "AGPL-3.0-or-later"
+
+[features]
+default = ["ui"]
+# Embeds the Leptos wasm UI. The wasm and its wasm-bindgen glue are generated
+# into wasm/ by CI and the Dockerfile (cargo build -p ismail-ui --target
+# wasm32-unknown-unknown --release && wasm-bindgen --target web --out-dir wasm).
+# Without this feature the binary serves no UI - the fast CI test job uses that.
+ui = []
 
 [dependencies]
 serde_json = "1"
@@ -11,12 +22,16 @@ rustls = { version = "0.23", default-features = false, features = ["std", "ring"
 webpki-roots = "0.26"
 base64 = "0.22"
 regex = "1"
-chrono = "0.4"
+# chrono was replaced by `time` (v0.6): RUSTSEC-2026-0543 "unmaintained" was
+# accepted in scripts/osv-allow.toml only until this switch. We only need local
+# wall-clock for the scheduler and one log stamp.
+time = { version = "0.3", features = ["local-offset", "formatting", "parsing", "macros"] }
 
 # Size-tuned release build (image goal: one small static binary).
 # opt-level="s": network-bound work, so speed is not the bottleneck.
+# Applies to the wasm ui crate too (keeps the embedded app.wasm small).
 # unicode regex tables stay in: folder-name regex parity with imapsync beats
-# a few hundred KB (chrono/regex feature-trimming measured to save nothing).
+# a few hundred KB (regex feature-trimming measured to save nothing).
 [profile.release]
 opt-level = "s"
 lto = "fat"

@@ -16,7 +16,7 @@ pub const FLAGS_JSON: &str = include_str!("../spec/flags.json");
 
 #[derive(Debug, Clone)]
 pub struct FlagSpec {
-    pub ftype: String,   // str | int | flo | flag
+    pub ftype: String, // str | int | flo | flag
     pub multi: bool,
     pub negates: Option<String>,
 }
@@ -31,7 +31,10 @@ pub fn contract() -> HashMap<String, FlagSpec> {
             FlagSpec {
                 ftype: o["type"].as_str().unwrap_or("str").to_string(),
                 multi: o["multi"].as_bool().unwrap_or(false),
-                negates: o.get("negates").and_then(|n| n.as_str()).map(str::to_string),
+                negates: o
+                    .get("negates")
+                    .and_then(|n| n.as_str())
+                    .map(str::to_string),
             },
         );
     }
@@ -161,9 +164,7 @@ pub fn missing_credentials(p: &Parsed) -> Vec<String> {
             .values
             .get(&format!("password{side}"))
             .cloned()
-            .or_else(|| {
-                std::env::var(format!("IMAPSYNC_PASSWORD{side}")).ok()
-            })
+            .or_else(|| std::env::var(format!("IMAPSYNC_PASSWORD{side}")).ok())
             .or_else(|| {
                 p.values
                     .get(&format!("passfile{side}"))
@@ -201,8 +202,16 @@ mod tests {
         let c = contract();
         assert!(c.len() >= 300, "contract too small: {}", c.len());
         for must in [
-            "host1", "user1", "password1", "ssl1", "delete1", "gmail1",
-            "nofoldersizes", "authmech1", "regextrans2", "subscribeall",
+            "host1",
+            "user1",
+            "password1",
+            "ssl1",
+            "delete1",
+            "gmail1",
+            "nofoldersizes",
+            "authmech1",
+            "regextrans2",
+            "subscribeall",
         ] {
             assert!(c.contains_key(must), "missing {must}");
         }
@@ -211,10 +220,30 @@ mod tests {
     #[test]
     fn prod_gmail_line_parses() {
         let p = parse(&v(&[
-            "--host1", "imap.gmail.com", "--user1", "n@example.com", "--password1", "x",
-            "--ssl1", "--host2", "stalwart", "--user2", "mail@example.com", "--password2", "y",
-            "--ssl2", "--delete1", "--gmail1", "--noreleasecheck", "--nofoldersizesatend",
-            "--nofoldersizes", "--syncinternaldates", "--logdir", "/logs", "--logfile", "a.log",
+            "--host1",
+            "imap.gmail.com",
+            "--user1",
+            "n@example.com",
+            "--password1",
+            "x",
+            "--ssl1",
+            "--host2",
+            "stalwart",
+            "--user2",
+            "mail@example.com",
+            "--password2",
+            "y",
+            "--ssl2",
+            "--delete1",
+            "--gmail1",
+            "--noreleasecheck",
+            "--nofoldersizesatend",
+            "--nofoldersizes",
+            "--syncinternaldates",
+            "--logdir",
+            "/logs",
+            "--logfile",
+            "a.log",
             "--log",
         ]))
         .expect("prod line must parse");
@@ -235,8 +264,14 @@ mod tests {
     #[test]
     fn multi_options_accumulate() {
         let p = parse(&v(&[
-            "--exclude", "A", "--exclude", "B",
-            "--regextrans2", "s/X/Y/", "--regextrans2", "s/P/Q/",
+            "--exclude",
+            "A",
+            "--exclude",
+            "B",
+            "--regextrans2",
+            "s/X/Y/",
+            "--regextrans2",
+            "s/P/Q/",
         ]))
         .expect("multi parse");
         assert_eq!(p.lists["exclude"], vec!["A", "B"]);

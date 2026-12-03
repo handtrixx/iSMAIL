@@ -27,11 +27,17 @@ fn main() {
     let idle1 = raw.iter().any(|a| a == "--idle1");
     raw.retain(|a| a != "--idle1");
     if raw.iter().any(|a| a == "--serve") {
-        let get = |flag: &str| raw.iter().position(|a| a == flag).and_then(|i| raw.get(i + 1)).cloned();
+        let get = |flag: &str| {
+            raw.iter()
+                .position(|a| a == flag)
+                .and_then(|i| raw.get(i + 1))
+                .cloned()
+        };
         let listen = get("--listen").unwrap_or_else(|| "127.0.0.1:8120".into());
         let sched_file = get("--schedulefile").unwrap_or_else(|| "schedules.json".into());
         let token = get("--apitoken").or_else(|| {
-            get("--apitokenfile").and_then(|f| std::fs::read_to_string(f).ok())
+            get("--apitokenfile")
+                .and_then(|f| std::fs::read_to_string(f).ok())
                 .map(|s| s.trim().to_string())
         });
         match api::serve(&listen, token, &sched_file) {
@@ -43,8 +49,14 @@ fn main() {
         }
     }
 
-    if raw.iter().any(|a| a == "--version" || a == "--modulesversion") {
-        println!("iSMAIL {VERSION} (CLI contract: {} imapsync 2.326 spellings)", options::contract().len());
+    if raw
+        .iter()
+        .any(|a| a == "--version" || a == "--modulesversion")
+    {
+        println!(
+            "iSMAIL {VERSION} (CLI contract: {} imapsync 2.326 spellings)",
+            options::contract().len()
+        );
         std::process::exit(0);
     }
     if raw.iter().any(|a| a == "--help" || a == "--helpdebug") {
@@ -112,9 +124,13 @@ fn main() {
             }
         }
         // forever watcher: 2 min IDLE renew (under the ~29 min server cap), 30 s backoff
-        match sync::idle_loop(&cfg, &mut Stdout, None,
-            std::time::Duration::from_secs(120), std::time::Duration::from_secs(30))
-        {
+        match sync::idle_loop(
+            &cfg,
+            &mut Stdout,
+            None,
+            std::time::Duration::from_secs(120),
+            std::time::Duration::from_secs(30),
+        ) {
             Ok(_) => std::process::exit(0),
             Err(e) => {
                 eprintln!("iSMAIL: {e}");
@@ -141,11 +157,17 @@ fn main() {
     // --log --logdir d --logfile f: append the transcript like imapsync's --log
     if parsed.flags.get("log").copied().unwrap_or(false) {
         if let Some(file) = parsed.values.get("logfile") {
-            let dir = parsed.values.get("logdir").cloned().unwrap_or_else(|| ".".into());
+            let dir = parsed
+                .values
+                .get("logdir")
+                .cloned()
+                .unwrap_or_else(|| ".".into());
             let path = std::path::Path::new(&dir).join(file);
             let stamp = format!(
                 "\n--- ismail run {} ---\n{out}\n",
-                chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
+                sched::now_local()
+                    .format(sched::STAMP_FMT)
+                    .unwrap_or_default()
             );
             if let Err(e) = append_log(&path, &stamp) {
                 eprintln!("iSMAIL: cannot write logfile {}: {e}", path.display());
@@ -160,6 +182,9 @@ fn append_log(path: &std::path::Path, s: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)?;
     f.write_all(s.as_bytes())
 }

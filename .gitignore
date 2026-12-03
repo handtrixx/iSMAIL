@@ -1,3 +1,5 @@
 target/
 old-ts/
 rustup-install.log
+wasm/
+wasm-bindgen-*/

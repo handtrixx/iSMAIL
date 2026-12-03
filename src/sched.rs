@@ -3,17 +3,28 @@
 //! jobs on the host, they live inside the serving process.
 //! Cron-like 5-field spec (minute hour dom month dow) evaluated in local time.
 
-use chrono::{DateTime, Datelike, Local, Timelike};
 use serde_json::Value;
+use time::OffsetDateTime;
+
+/// Local wall-clock "now". Falls back to UTC when no timezone information
+/// exists (the scratch image has no /etc/localtime) - same behavior chrono
+/// had there. Compose should mount /etc/localtime or set TZ for local cron.
+pub fn now_local() -> OffsetDateTime {
+    OffsetDateTime::now_local().unwrap_or_else(|_| OffsetDateTime::now_utc())
+}
+
+/// "YYYY-MM-DD HH:MM:SS" stamp for logs.
+pub const STAMP_FMT: &[time::format_description::BorrowedFormatItem<'static>] =
+    time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]:[second]");
 
 #[derive(Clone)]
 pub struct Schedule {
     pub id: u64,
     pub name: String,
-    pub spec: String,      // "30 2 * * *"
-    pub options: Value,    // same JSON body as POST /api/sync
+    pub spec: String,   // "30 2 * * *"
+    pub options: Value, // same JSON body as POST /api/sync
     pub enabled: bool,
-    pub last_fire: i64,    // epoch-minute of last trigger (0 = never)
+    pub last_fire: i64, // epoch-minute of last trigger (0 = never)
 }
 
 pub struct Cron {
@@ -29,7 +40,11 @@ fn parse_field(f: &str, lo: u32, hi: u32) -> Result<Vec<bool>, String> {
     let mut v = vec![false; (hi - lo + 1) as usize];
     for part in f.split(',') {
         let (range, step) = match part.split_once('/') {
-            Some((r, s)) => (r, s.parse::<u32>().map_err(|_| format!("bad step in {part}"))?),
+            Some((r, s)) => (
+                r,
+                s.parse::<u32>()
+                    .map_err(|_| format!("bad step in {part}"))?,
+            ),
             None => (part, 1),
         };
         if step == 0 {
@@ -43,7 +58,9 @@ fn parse_field(f: &str, lo: u32, hi: u32) -> Result<Vec<bool>, String> {
                 y.parse::<u32>().map_err(|_| format!("bad range {part}"))?,
             )
         } else {
-            let n = range.parse::<u32>().map_err(|_| format!("bad value {part}"))?;
+            let n = range
+                .parse::<u32>()
+                .map_err(|_| format!("bad value {part}"))?;
             (n, if step > 1 { hi } else { n })
         };
         if a < lo || b > hi || a > b {
@@ -77,12 +94,12 @@ impl Cron {
         })
     }
 
-    pub fn matches(&self, t: &DateTime<Local>) -> bool {
+    pub fn matches(&self, t: &OffsetDateTime) -> bool {
         self.min[t.minute() as usize]
             && self.hour[t.hour() as usize]
             && self.dom[t.day() as usize - 1]
             && self.mon[t.month() as usize - 1]
-            && self.dow[t.weekday().num_days_from_sunday() as usize] // normalized to 0..6
+            && self.dow[t.weekday().number_from_sunday() as usize - 1] // time crate: Sunday is 1 -> 0..6
     }
 }
 
@@ -95,13 +112,23 @@ impl Schedule {
     }
 
     pub fn from_json(v: &Value) -> Result<Schedule, String> {
-        let spec = v.get("spec").and_then(Value::as_str).ok_or("spec must be a string")?;
+        let spec = v
+            .get("spec")
+            .and_then(Value::as_str)
+            .ok_or("spec must be a string")?;
         Cron::parse(spec)?; // validate on load too
         Ok(Schedule {
             id: v.get("id").and_then(Value::as_u64).unwrap_or(0),
-            name: v.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+            name: v
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
             spec: spec.to_string(),
-            options: v.get("options").cloned().unwrap_or_else(|| Value::Object(Default::default())),
+            options: v
+                .get("options")
+                .cloned()
+                .unwrap_or_else(|| Value::Object(Default::default())),
             enabled: v.get("enabled").and_then(Value::as_bool).unwrap_or(true),
             last_fire: v.get("last_fire").and_then(Value::as_i64).unwrap_or(0),
         })
@@ -113,7 +140,11 @@ pub fn load(path: &str) -> Vec<Schedule> {
         Ok(s) => match serde_json::from_str::<Value>(&s) {
             Ok(v) => v
                 .as_array()
-                .map(|a| a.iter().filter_map(|e| Schedule::from_json(e).ok()).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|e| Schedule::from_json(e).ok())
+                        .collect()
+                })
                 .unwrap_or_default(),
             Err(_) => vec![],
         },
@@ -131,12 +162,17 @@ pub fn save(path: &str, list: &[Schedule]) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
+    use time::macros::format_description;
 
-    fn at(s: &str) -> DateTime<Local> {
-        // build a local datetime from "YYYY-MM-DDTHH:MM:SS"
-        let d = chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S").unwrap();
-        Local.from_local_datetime(&d).single().unwrap()
+    fn at(s: &str) -> OffsetDateTime {
+        // build a datetime from "YYYY-MM-DDTHH:MM:SS"; cron matching only
+        // reads wall-clock fields, so the offset is irrelevant here.
+        time::PrimitiveDateTime::parse(
+            s,
+            format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]"),
+        )
+        .unwrap()
+        .assume_utc()
     }
 
     #[test]
@@ -154,7 +190,7 @@ mod tests {
         assert!(c.matches(&at("2026-12-01T06:00:00")));
         assert!(!c.matches(&at("2026-12-01T07:00:00")));
         assert!(!c.matches(&at("2026-12-02T06:00:00"))); // dom not 1/15
-        // Sunday as 0 and 7
+                                                         // Sunday as 0 and 7
         let s = Cron::parse("0 0 * * 0").unwrap();
         let sun = at("2026-12-06T00:00:00"); // a Sunday
         assert!(s.matches(&sun));
@@ -176,9 +212,12 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("s.json").to_str().unwrap().to_string();
         let list = vec![Schedule {
-            id: 1, name: "nightly".into(), spec: "30 2 * * *".into(),
+            id: 1,
+            name: "nightly".into(),
+            spec: "30 2 * * *".into(),
             options: serde_json::json!({"host1": "a", "dry": true}),
-            enabled: true, last_fire: 123,
+            enabled: true,
+            last_fire: 123,
         }];
         save(&p, &list).unwrap();
         let got = load(&p);

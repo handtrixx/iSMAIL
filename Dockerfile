@@ -1,9 +1,28 @@
 # iSMAIL fat image (goal 3): one static binary in scratch, no runtime deps.
 # TLS roots are embedded (rustls + webpki-roots), so no ca-certificates needed.
+# The Leptos wasm UI is built in the "ui" stage, post-processed with
+# wasm-bindgen, and embedded via include_bytes! (feature ui, on by default).
 # Build on the homelab host (no docker socket in the sandbox):
-#   docker build -t ismail:0.4.1 --build-arg VERSION=0.4.1 \
+#   docker build -t ismail:0.6.0 --build-arg VERSION=0.6.0 \
 #     --build-arg REVISION=$(git rev-parse HEAD) .
 
+# stage 1: wasm UI. WBG (wasm-bindgen CLI) must match the locked wasm-bindgen
+# crate version - the guard below fails the build if they drift.
+FROM rust:1.99.1-slim-bookworm AS ui
+ARG WBG=0.2.130
+RUN rustup target add wasm32-unknown-unknown
+WORKDIR /s
+COPY Cargo.toml Cargo.lock ./
+COPY ui/Cargo.toml ui/
+COPY ui/src ui/src
+RUN cargo build -p ismail-ui --target wasm32-unknown-unknown --release
+RUN grep -A1 'name = "wasm-bindgen"' Cargo.lock | grep -q "version = \"$WBG\"" \
+ && curl -sL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$WBG/wasm-bindgen-$WBG-x86_64-unknown-linux-musl.tar.gz" \
+    | tar xz \
+ && "wasm-bindgen-$WBG-x86_64-unknown-linux-musl/wasm-bindgen" \
+      target/wasm32-unknown-unknown/release/ismail_ui.wasm --target web --out-dir wasm
+
+# stage 2: main binary (musl static). -p ismail: the ui member is wasm-only.
 FROM rust:1.99.1-slim-bookworm AS build
 RUN apt-get update \
  && apt-get install -y --no-install-recommends musl-tools \
@@ -11,10 +30,12 @@ RUN apt-get update \
  && rustup target add x86_64-unknown-linux-musl
 WORKDIR /s
 COPY Cargo.toml Cargo.lock ./
+COPY ui/Cargo.toml ui/
 COPY src ./src
 COPY static ./static
 COPY spec ./spec
-RUN cargo build --release --target x86_64-unknown-linux-musl
+COPY --from=ui /s/wasm ./wasm
+RUN cargo build --release -p ismail --target x86_64-unknown-linux-musl
 
 FROM scratch
 ARG VERSION=dev

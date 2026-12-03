@@ -11,29 +11,57 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    # nightly real e2e vs the Stalwart throwaway test accounts (e2e job). The
+    # nightly run also doubles as a canary: dind runner or mail stack breaking
+    # shows up here, not only on the next push.
+    - cron: '17 4 * * *'
+
+env:
+  RUST_IMG: rust:1.99.1-slim-bookworm    # pinned toolchain (image-tag policy)
+  WBG: 0.2.130                           # wasm-bindgen CLI, must match Cargo.lock
+  GITLEAKS_IMG: ghcr.io/gitleaks/gitleaks:v8.30.1
 
 jobs:
   test:
-    # Sync logic is covered here (mock IMAP server tests); the HTTP surface is
-    # smoke-tested against the real image in the image-and-ui job.
+    # fmt gate, secret scan, dependency vulns, clippy + unit tests.
+    # Unit tests run --no-default-features here: the wasm UI assets (wasm/) are
+    # generated in the size-guard step below / the Docker build, not needed for
+    # the sync logic this job covers (mock IMAP server tests).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # gitleaks scans the full history
+      - name: secret scan (gitleaks, full git history - Annex A A.8.16)
+        run: docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMG" detect --source /repo -v --redact
+      - name: cargo fmt gate (all workspace members)
+        run: docker run --rm -v "$PWD:/src" -w /src "$RUST_IMG" cargo fmt --all -- --check
       - name: dependency vulnerability check (OSV.dev - Annex A control A.8.8)
         run: docker run --rm -v "$PWD:/src" -w /src python:3.12-alpine python3 scripts/osv-check.py
-      - name: clippy + cargo test (rust:1.99.1-slim-bookworm)
-        run: docker run --rm -v "$PWD:/src" -w /src rust:1.99.1-slim-bookworm
-          sh -c 'rustup component add clippy && cargo clippy --all-targets -- -D warnings && cargo test'
-      - name: release binary size guard (musl binary bytes, store-independent)
+      - name: clippy + cargo test
+        run: docker run --rm -v "$PWD:/src" -w /src "$RUST_IMG"
+          sh -c 'rustup component add clippy && rustup target add wasm32-unknown-unknown
+                  && cargo clippy -p ismail --no-default-features --all-targets -- -D warnings
+                  && cargo test -p ismail --no-default-features
+                  && cargo clippy -p ismail-ui --target wasm32-unknown-unknown -- -D warnings'
+      - name: ui wasm build + release binary size guard (musl bytes, store-independent)
         run: |
-          docker run --rm -v "$PWD:/src" -w /src rust:1.99.1-slim-bookworm sh -c '
+          docker run --rm -e WBG -v "$PWD:/src" -w /src "$RUST_IMG" sh -c '
             apt-get update -qq >/dev/null 2>&1
             apt-get install -y -qq --no-install-recommends musl-tools >/dev/null 2>&1
-            rustup target add x86_64-unknown-linux-musl
-            cargo build --release --target x86_64-unknown-linux-musl
+            rustup target add x86_64-unknown-linux-musl wasm32-unknown-unknown >/dev/null
+            cargo build -p ismail-ui --target wasm32-unknown-unknown --release
+            grep -A1 "name = \"wasm-bindgen\"" Cargo.lock | grep -q "version = \"$WBG\"" \
+              || { echo "wasm-bindgen CLI ($WBG) vs locked crate drift"; exit 1; }
+            curl -sL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$WBG/wasm-bindgen-$WBG-x86_64-unknown-linux-musl.tar.gz" | tar xz
+            "./wasm-bindgen-$WBG-x86_64-unknown-linux-musl/wasm-bindgen" \
+              target/wasm32-unknown-unknown/release/ismail_ui.wasm --target web --out-dir wasm
+            cargo build --release -p ismail --target x86_64-unknown-linux-musl
             b=$(stat -c%s target/x86_64-unknown-linux-musl/release/ismail)
-            echo "musl release binary: $b bytes"
-            [ "$b" -lt 4800000 ] || { echo "binary over 4.8 MB - check [profile.release]"; exit 1; }'
+            w=$(stat -c%s target/wasm32-unknown-unknown/release/ismail_ui.wasm)
+            echo "musl release binary (with embedded wasm UI): $b bytes (wasm alone: $w)"
+            [ "$b" -lt 6500000 ] || { echo "binary over 6.5 MB (3.15 MB without UI) - check ui crate size"; exit 1; }'
 
   image-and-ui:
     needs: test
@@ -67,15 +95,21 @@ jobs:
             sleep 1
           done
 
-          # auth: 401 without token, 200 with
+          # auth: 401 on the API without token, 200 with
           code=$(curl -s -o /dev/null -w '%{http_code}' http://ismail-smoke:8120/api/version)
           [ "$code" = 401 ] || { echo "expected 401, got $code"; exit 1; }
           v=$(curl -fsS -H "Authorization: Bearer citest-token" http://ismail-smoke:8120/api/version)
           echo "$v" | grep -qE '"version":"[0-9]+\.[0-9]+\.[0-9]+"' || { echo "unexpected version body: $v"; exit 1; }
 
-          # UI is served at /
-          curl -fsS -H "Authorization: Bearer citest-token" http://ismail-smoke:8120/ \
+          # static UI assets are PUBLIC (a browser cannot send bearer headers for
+          # script loads) and must serve as wasm: auth model is API-side only
+          curl -fsS http://ismail-smoke:8120/ \
             | grep -q '<title>iSMAIL - operations</title>' || { echo "UI not served at /"; exit 1; }
+          ct=$(curl -s -o /tmp/app.wasm -w '%{content_type}' http://ismail-smoke:8120/app.wasm)
+          [ "$ct" = "application/wasm" ] || { echo "app.wasm content-type: $ct"; exit 1; }
+          [ "$(stat -c%s /tmp/app.wasm)" -gt 50000 ] || { echo "app.wasm suspiciously small"; exit 1; }
+          ct=$(curl -s -o /dev/null -w '%{content_type}' http://ismail-smoke:8120/app.js)
+          echo "$ct" | grep -q '^text/javascript' || { echo "app.js content-type: $ct"; exit 1; }
 
           # 404 for unknown API paths
           code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer citest-token" \
@@ -114,3 +148,62 @@ jobs:
 
           docker rm -f ismail-smoke >/dev/null
           echo "serve smoke test OK"
+
+  e2e:
+    # Real round trip against the Stalwart throwaway test accounts (never
+    # production mailboxes): seed 4 messages via imaplib, sync for real, verify
+    # dedup (3 arrive, the Message-ID duplicate must not), verify idempotent
+    # rerun, clean both sides. Secrets are repo Actions secrets (kb gitea-instance).
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build --provenance=false -t ismail-e2e .
+      - name: seed test accounts
+        env:
+          HOST: ${{ secrets.ISM_E2E_HOST }}
+          U1: ${{ secrets.ISM_E2E_SRC_USER }}
+          P1: ${{ secrets.ISM_E2E_SRC_PASS }}
+          U2: ${{ secrets.ISM_E2E_DST_USER }}
+          P2: ${{ secrets.ISM_E2E_DST_PASS }}
+          TAG: ci-${{ github.run_id }}
+        run: |
+          [ -n "$HOST" ] || { echo "ISM_E2E_* secrets missing - set them with the Gitea API (kb gitea-instance)"; exit 1; }
+          docker run --rm -e HOST -e U1 -e P1 -e U2 -e P2 -e TAG \
+            -v "$PWD/scripts:/s:ro" python:3.12-alpine python3 /s/e2e_seed.py seed
+      - name: real sync (run 1) + verify dedup + idempotent rerun
+        env:
+          HOST: ${{ secrets.ISM_E2E_HOST }}
+          U1: ${{ secrets.ISM_E2E_SRC_USER }}
+          P1: ${{ secrets.ISM_E2E_SRC_PASS }}
+          U2: ${{ secrets.ISM_E2E_DST_USER }}
+          P2: ${{ secrets.ISM_E2E_DST_PASS }}
+          TAG: ci-${{ github.run_id }}
+        run: |
+          set -e
+          ismail() {
+            docker run --rm ismail-e2e \
+              --host1 "$HOST" --port1 993 --ssl1 --user1 "$U1" --password1 "$P1" \
+              --host2 "$HOST" --port2 993 --ssl2 --user2 "$U2" --password2 "$P2" \
+              --nolog "$@" >/tmp/e2e-run.log 2>&1
+          }
+          ismail || { echo "sync run 1 failed:"; tail -25 /tmp/e2e-run.log; exit 1; }
+          if grep -qiE "password1?[:=] ?[^ ]" /tmp/e2e-run.log; then echo "possible password in stdout"; exit 1; fi
+          docker run --rm -e HOST -e U1 -e P1 -e U2 -e P2 -e TAG \
+            -v "$PWD/scripts:/s:ro" python:3.12-alpine python3 /s/e2e_seed.py verify
+          ismail || { echo "idempotent rerun failed"; exit 1; }
+      - name: cleanup test accounts (always)
+        if: always()
+        env:
+          HOST: ${{ secrets.ISM_E2E_HOST }}
+          U1: ${{ secrets.ISM_E2E_SRC_USER }}
+          P1: ${{ secrets.ISM_E2E_SRC_PASS }}
+          U2: ${{ secrets.ISM_E2E_DST_USER }}
+          P2: ${{ secrets.ISM_E2E_DST_PASS }}
+          TAG: ci-${{ github.run_id }}
+        run: |
+          [ -n "$HOST" ] || { echo "no secrets, nothing to clean"; exit 0; }
+          docker run --rm -e HOST -e U1 -e P1 -e U2 -e P2 -e TAG \
+            -v "$PWD/scripts:/s:ro" python:3.12-alpine python3 /s/e2e_seed.py cleanup

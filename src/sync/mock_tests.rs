@@ -11,7 +11,12 @@ use std::sync::Arc;
 
 const MSG: &str = "From: a@x\r\nSubject: t\r\n\r\nhello\r\n";
 
-fn handle_conn(sock: TcpStream, appended: Arc<AtomicUsize>, fail: Option<&str>, idle_push: Option<&str>) -> std::io::Result<()> {
+fn handle_conn(
+    sock: TcpStream,
+    appended: Arc<AtomicUsize>,
+    fail: Option<&str>,
+    idle_push: Option<&str>,
+) -> std::io::Result<()> {
     let mut reader = BufReader::new(sock.try_clone()?);
     let mut w = sock;
     let mut is_dst = false; // set when the client logs in as the "dst-u" account
@@ -22,7 +27,9 @@ fn handle_conn(sock: TcpStream, appended: Arc<AtomicUsize>, fail: Option<&str>, 
         if reader.read_line(&mut line)? == 0 {
             return Ok(());
         }
-        let Some(tag) = line.split_whitespace().next().map(str::to_string) else { continue };
+        let Some(tag) = line.split_whitespace().next().map(str::to_string) else {
+            continue;
+        };
         let up = line.to_uppercase();
         // failure injection: answer NO to the named command (server error simulation)
         if let Some(f) = fail {
@@ -57,7 +64,10 @@ fn handle_conn(sock: TcpStream, appended: Arc<AtomicUsize>, fail: Option<&str>, 
         } else if up.contains("FETCH") && up.contains("HEADER.FIELDS") {
             // answer per requested UID so source messages have distinct ids
             let uid = line.split_whitespace().nth(3).unwrap_or("11");
-            let hdr = format!("Message-ID: <{}{uid}@x>\r\n\r\n", if is_dst { 'd' } else { 'm' });
+            let hdr = format!(
+                "Message-ID: <{}{uid}@x>\r\n\r\n",
+                if is_dst { 'd' } else { 'm' }
+            );
             w.write_all(format!(
                 "* 1 FETCH (UID {uid} FLAGS (\\Seen) INTERNALDATE \"01-Dec-2026 10:00:00 +0100\" RFC822.SIZE {} BODY[HEADER.FIELDS (MESSAGE-ID)] {{{}}}\r\n",
                 MSG.len(), hdr.len()
@@ -145,12 +155,26 @@ fn spawn_mock_idle(pushes: &'static [&'static str]) -> (u16, Arc<AtomicUsize>) {
 
 fn cfg(port: u16) -> Config {
     Config {
-        h1: "127.0.0.1".into(), p1: port, u1: "u".into(), pw1: "p".into(), tls1: false,
-        h2: "127.0.0.1".into(), p2: port, u2: "dst-u".into(), pw2: "p".into(), tls2: false,
-        tok1: None, tok2: None,
-        dry: false, delete1: false, sync_duplicates: false,
-        folders_only: vec![], include: vec![], exclude: vec![],
-        f1f2: vec![], regextrans2: vec![],
+        h1: "127.0.0.1".into(),
+        p1: port,
+        u1: "u".into(),
+        pw1: "p".into(),
+        tls1: false,
+        h2: "127.0.0.1".into(),
+        p2: port,
+        u2: "dst-u".into(),
+        pw2: "p".into(),
+        tls2: false,
+        tok1: None,
+        tok2: None,
+        dry: false,
+        delete1: false,
+        sync_duplicates: false,
+        folders_only: vec![],
+        include: vec![],
+        exclude: vec![],
+        f1f2: vec![],
+        regextrans2: vec![],
     }
 }
 
@@ -161,8 +185,14 @@ fn e2e_copies_two_messages_with_appenduid() {
     let s = run(&cfg(port), &mut out).expect("sync runs");
     assert_eq!(s.transferred, 2, "two copies: {out}");
     assert_eq!(appended.load(Ordering::SeqCst), 2);
-    assert!(out.contains("Copy #1 from INBOX (UID 11) to INBOX"), "{out}");
-    assert!(out.contains("Copy #2 from INBOX (UID 12) to INBOX"), "{out}");
+    assert!(
+        out.contains("Copy #1 from INBOX (UID 11) to INBOX"),
+        "{out}"
+    );
+    assert!(
+        out.contains("Copy #2 from INBOX (UID 12) to INBOX"),
+        "{out}"
+    );
     // transcript sections present (log parity target 1)
     assert!(out.contains("++++ Statistics"), "{out}");
     assert!(out.contains("Messages transferred"), "{out}");
@@ -178,8 +208,14 @@ fn dry_plan_output() {
     let mut out = String::new();
     let s = run(&c, &mut out).expect("dry runs");
     assert_eq!(s.transferred, 2, "dry counts the plan: {out}");
-    assert!(out.contains("Copy #1 from INBOX (UID 11) to INBOX"), "{out}");
-    assert!(out.contains("Copy #2 from INBOX (UID 12) to INBOX"), "{out}");
+    assert!(
+        out.contains("Copy #1 from INBOX (UID 11) to INBOX"),
+        "{out}"
+    );
+    assert!(
+        out.contains("Copy #2 from INBOX (UID 12) to INBOX"),
+        "{out}"
+    );
     assert_eq!(_appended.load(Ordering::SeqCst), 0, "dry never appends");
 }
 
@@ -198,7 +234,12 @@ fn regex_include_filters_folders() {
     c.include = vec!["m{^INBOX}".to_string()];
     c.exclude = vec!["m{Gel[oeä]scht}".to_string()];
     let kept = selected_folders(
-        vec!["INBOX".into(), "INBOX/Sub".into(), "Gesendet".into(), "Gelöscht".into()],
+        vec![
+            "INBOX".into(),
+            "INBOX/Sub".into(),
+            "Gesendet".into(),
+            "Gelöscht".into(),
+        ],
         &c,
     );
     assert_eq!(kept, vec!["INBOX", "INBOX/Sub"]);
@@ -219,8 +260,20 @@ fn ssl_flag_sets_default_port_like_perl() {
     // imapsync 2.326 line 1799: portN ||= sslN ? 993 : 143
     let sv = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     let p = crate::options::parse(&sv(&[
-        "--host1", "a", "--user1", "u", "--password1", "x", "--ssl1",
-        "--host2", "b", "--user2", "v", "--password2", "y", "--nossl2",
+        "--host1",
+        "a",
+        "--user1",
+        "u",
+        "--password1",
+        "x",
+        "--ssl1",
+        "--host2",
+        "b",
+        "--user2",
+        "v",
+        "--password2",
+        "y",
+        "--nossl2",
     ]))
     .unwrap();
     let c = config_from(&p);
@@ -230,8 +283,21 @@ fn ssl_flag_sets_default_port_like_perl() {
     assert!(!c.tls2);
     // explicit port always wins
     let p2 = crate::options::parse(&sv(&[
-        "--host1", "a", "--user1", "u", "--password1", "x", "--ssl1", "--port1", "143",
-        "--host2", "b", "--user2", "v", "--password2", "y",
+        "--host1",
+        "a",
+        "--user1",
+        "u",
+        "--password1",
+        "x",
+        "--ssl1",
+        "--port1",
+        "143",
+        "--host2",
+        "b",
+        "--user2",
+        "v",
+        "--password2",
+        "y",
     ]))
     .unwrap();
     assert_eq!(config_from(&p2).p1, 143);
@@ -258,7 +324,8 @@ fn special_use_automap() {
 fn gmail_preset_expands() {
     let p = crate::options::parse(&[
         "--gmail1".to_string(),
-        "--host2".to_string(), "x".to_string(),
+        "--host2".to_string(),
+        "x".to_string(),
     ])
     .unwrap();
     let c = config_from(&p);
@@ -279,8 +346,15 @@ fn search_no_is_a_hard_error_not_an_empty_mailbox() {
     let (port, appended) = spawn_mock_with(Some("UID SEARCH"));
     let mut out = String::new();
     let r = run(&cfg(port), &mut out);
-    assert!(r.is_err(), "NO on UID SEARCH must abort the sync, got Ok: {out}");
-    assert_eq!(appended.load(Ordering::SeqCst), 0, "nothing may be copied past a failed SEARCH");
+    assert!(
+        r.is_err(),
+        "NO on UID SEARCH must abort the sync, got Ok: {out}"
+    );
+    assert_eq!(
+        appended.load(Ordering::SeqCst),
+        0,
+        "nothing may be copied past a failed SEARCH"
+    );
     assert!(format!("{:?}", r.unwrap_err()).contains("UID SEARCH failed"));
 }
 
@@ -288,7 +362,10 @@ fn search_no_is_a_hard_error_not_an_empty_mailbox() {
 fn list_no_is_a_hard_error() {
     let (port, _a) = spawn_mock_with(Some("LIST"));
     let mut out = String::new();
-    assert!(run(&cfg(port), &mut out).is_err(), "NO on LIST must not look like an empty account");
+    assert!(
+        run(&cfg(port), &mut out).is_err(),
+        "NO on LIST must not look like an empty account"
+    );
 }
 
 #[test]
@@ -299,7 +376,10 @@ fn delete1_store_refusal_is_a_hard_error() {
     c.delete1 = true;
     let mut out = String::new();
     let r = run(&c, &mut out);
-    assert!(r.is_err(), "refused UID STORE in the delete1 path must abort");
+    assert!(
+        r.is_err(),
+        "refused UID STORE in the delete1 path must abort"
+    );
     assert!(format!("{:?}", r.unwrap_err()).contains("UID STORE"));
 }
 
@@ -309,12 +389,19 @@ fn idle_push_triggers_the_next_round() {
     let (port, appended) = spawn_mock_idle(&["", "", "* 3 EXISTS\r\n"]);
     let mut out = String::new();
     let n = idle_loop(
-        &cfg(port), &mut out, Some(2),
-        std::time::Duration::from_secs(5), std::time::Duration::from_millis(50),
+        &cfg(port),
+        &mut out,
+        Some(2),
+        std::time::Duration::from_secs(5),
+        std::time::Duration::from_millis(50),
     )
     .expect("idle loop returns at its round bound");
     assert_eq!(n, 2);
-    assert_eq!(appended.load(Ordering::SeqCst), 4, "each round copies 2 messages");
+    assert_eq!(
+        appended.load(Ordering::SeqCst),
+        4,
+        "each round copies 2 messages"
+    );
     assert!(out.contains("watching INBOX"), "{out}");
     assert!(out.contains("push (EXISTS)"), "{out}");
 }
@@ -325,8 +412,11 @@ fn idle_session_drop_reconnects_and_push_still_drives() {
     let (port, appended) = spawn_mock_idle(&["", "", "* BYE server closing\r\n", "* 3 EXISTS\r\n"]);
     let mut out = String::new();
     let n = idle_loop(
-        &cfg(port), &mut out, Some(2),
-        std::time::Duration::from_secs(5), std::time::Duration::from_millis(50),
+        &cfg(port),
+        &mut out,
+        Some(2),
+        std::time::Duration::from_secs(5),
+        std::time::Duration::from_millis(50),
     )
     .expect("idle loop survives a dropped IDLE session");
     assert_eq!(n, 2);
