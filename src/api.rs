@@ -348,12 +348,18 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
     if method == "GET" && path == "/api/whoami" {
         let sid = crate::auth::cookie(&headers, "ismail_session").unwrap_or("");
         let user = crate::auth::session_user(&st.sessions, sid);
+        // "open": no login *and* no bearer token configured, so the API is open to
+        // anyone who can reach the bind address (v0.5 behavior). Reporting
+        // authed:false here left the UI stuck on an empty "sign in" card - there
+        // was no mechanism to sign in with (v0.7 regression, seen live 2026-12-03).
+        let open = !st.auth.enabled() && st.token.is_none();
         let b = format!(
-            "{{\"authed\":{},\"oidc\":{},\"classic\":{},\"token\":{},\"user\":{}}}",
-            user.is_some(),
+            "{{\"authed\":{},\"oidc\":{},\"classic\":{},\"token\":{},\"open\":{},\"user\":{}}}",
+            user.is_some() || open,
             st.auth.oidc.is_some(),
             st.auth.user.is_some(),
             st.token.is_some(),
+            open,
             serde_json::to_string(&user.unwrap_or_default())
                 .map_err(|_| std::io::Error::other("json"))?,
         );
@@ -1099,5 +1105,53 @@ mod tests {
         assert_eq!(c, 200);
         assert!(w.contains("\"oidc\":true") && w.contains("\"classic\":false"));
         std::fs::remove_file(&file).ok();
+    }
+
+    /// v0.7 UI regression guard: with neither a login nor a bearer token the API
+    /// is open, so whoami must report authed (open:true) - otherwise the wasm app
+    /// shows an empty "sign in" card with no usable mechanism (seen live in the
+    /// browser, 2026-12-03). Token-only servers stay closed to the browser and
+    /// must not claim authed.
+    #[test]
+    fn open_mode_and_token_only_whoami() {
+        let f1 = format!("/tmp/ismail-sched-open-{}.json", std::process::id());
+        let f1srv = f1.clone();
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            serve_on(l, None, &f1srv, crate::auth::Cfg::default()).unwrap();
+        });
+        std::thread::sleep(std::time::Duration::from_millis(100));
+
+        let (c, w) = http_get(&addr, "/api/whoami", None);
+        assert_eq!(c, 200);
+        assert!(
+            w.contains("\"authed\":true") && w.contains("\"open\":true"),
+            "open server: {w}"
+        );
+        // the open API stays open (v0.5 behavior) - the UI and the CLI agree
+        assert_eq!(http_get(&addr, "/api/version", None).0, 200);
+        std::fs::remove_file(&f1).ok();
+
+        let f2 = format!("/tmp/ismail-sched-tokonly-{}.json", std::process::id());
+        let f2srv = f2.clone();
+        let l2 = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr2 = l2.local_addr().unwrap().to_string();
+        std::thread::spawn(move || {
+            serve_on(l2, Some("tok".into()), &f2srv, crate::auth::Cfg::default()).unwrap();
+        });
+        std::thread::sleep(std::time::Duration::from_millis(100));
+
+        let (c, w) = http_get(&addr2, "/api/whoami", None);
+        assert_eq!(c, 200);
+        assert!(
+            w.contains("\"authed\":false")
+                && w.contains("\"open\":false")
+                && w.contains("\"token\":true"),
+            "token-only server: {w}"
+        );
+        assert_eq!(http_get(&addr2, "/api/version", None).0, 401);
+        assert_eq!(http_get(&addr2, "/api/version", Some("tok")).0, 200);
+        std::fs::remove_file(&f2).ok();
     }
 }

@@ -39,11 +39,16 @@
   Optional <code>--oidc-allowemails a@x,b@y</code> restricts which IdP users get in. Sessions are
   in-memory (8 h TTL; a restart logs everyone out). The web UI asks <code>/api/whoami</code> on load
   and shows the matching login form.</p>
+  <p><b>Open mode:</b> with <i>neither</i> a UI login nor a bearer token configured, <code>/api/whoami</code>
+  reports <code>"open":true</code> and the UI opens straight away (the API was always open in that
+  configuration — bind to <code>127.0.0.1</code> or put it behind a reverse proxy). A token-only
+  server has no browser login: a browser cannot send an <code>Authorization</code> header, so add
+  <code>--authuser</code>/<code>--authpassfile</code> (or OIDC) if you want the UI on such a server.</p>
 
   <h2>Login endpoints</h2>
   <table>
     <tr><th>method &amp; path</th><th>returns</th></tr>
-    <tr><td><code>GET /api/whoami</code></td><td><code>{"authed":bool,"oidc":bool,"classic":bool,"token":bool,"user":"..."}</code> — public, tells the UI what to show</td></tr>
+    <tr><td><code>GET /api/whoami</code></td><td><code>{"authed":bool,"oidc":bool,"classic":bool,"token":bool,"open":bool,"user":"..."}</code> — public, tells the UI what to show</td></tr>
     <tr><td><code>POST /api/login</code></td><td><code>{"user","password"}</code> → <code>Set-Cookie: ismail_session=...; HttpOnly</code>, or 401</td></tr>
     <tr><td><code>POST /api/logout</code></td><td>clears the session</td></tr>
     <tr><td><code>GET /api/oidc/start</code></td><td>302 to the IdP (needs OIDC configured)</td></tr>
@@ -53,7 +58,7 @@
   <h2>Endpoints</h2>
   <table>
     <tr><th>method &amp; path</th><th>returns</th></tr>
-    <tr><td><code>GET /api/version</code></td><td><code>{"version":"0.7.2","contract":325}</code> — also handy as a healthcheck</td></tr>
+    <tr><td><code>GET /api/version</code></td><td><code>{"version":"0.7.3","contract":325}</code> — also handy as a healthcheck</td></tr>
     <tr><td><code>POST /api/sync</code></td><td>starts a run, <code>202 {"run_id":N}</code>; 400 with a message for unknown options or missing credentials</td></tr>
     <tr><td><code>GET /api/runs</code></td><td>run summaries: <code>{"id","dry","state","exit","started","source"}</code> — <code>state</code>: <code>running</code> → <code>done</code>; <code>source</code>: <code>api</code> or <code>sched:&lt;id&gt;</code></td></tr>
     <tr><td><code>GET /api/runs/&lt;id&gt;/log</code></td><td>full transcript, <code>text/plain</code>, grows while the run is in progress; passwords never appear in it</td></tr>

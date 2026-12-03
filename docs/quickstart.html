@@ -48,7 +48,7 @@ ismail --host1 imap.gmail.com --user1 you@gmail.com --password1 'app-pass' --ssl
 cargo build --release --target x86_64-unknown-linux-musl
 
 <span class="c"># or build the image (~3 MB)</span>
-docker build -t ismail:0.7.2 --build-arg VERSION=0.7.2 .</code></pre>
+docker build -t ismail:0.7.3 --build-arg VERSION=0.7.3 .</code></pre>
 
   <h2>Serving the API, UI and scheduler</h2>
   <p><code>--serve</code> starts the long-running mode: HTTP API + embedded web UI + in-process
@@ -72,7 +72,7 @@ docker build -t ismail:0.7.2 --build-arg VERSION=0.7.2 .</code></pre>
   <pre><code>docker run -d --name ismail \
   -p 127.0.0.1:8120:8120 \
   -v ./ismail-data:/data \
-  ismail:0.7.2 \
+  ismail:0.7.3 \
     --serve --listen 0.0.0.0:8120 \
     --apitokenfile /data/token \
     --schedulefile /data/schedules.json</code></pre>
@@ -103,7 +103,7 @@ ismail --idle1 --optionsfile /data/gmail.flags   <span class="c"># the .flags fi
   <pre><code># docker-compose.yml
 services:
   ismail:
-    image: ismail:0.7.2
+    image: ismail:0.7.3
     restart: unless-stopped
     command:
       - --serve
@@ -126,7 +126,7 @@ services:
   never appear in the process list:</p>
   <pre><code>  <span class="c"># in the same docker-compose.yml</span>
   ismail-push:
-    image: ismail:0.7.2
+    image: ismail:0.7.3
     restart: unless-stopped
     command: ["--idle1", "--optionsfile", "/data/gmail.flags"]
     volumes: ["./data:/data"]   <span class="c"># gmail.flags: chmod 600, same care as the token</span></code></pre>

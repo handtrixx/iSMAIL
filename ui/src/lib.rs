@@ -7,7 +7,9 @@
 //! /api/whoami + /api/login are public; everything else under /api/ needs a
 //! login session cookie (classic username/password or OIDC - both configured
 //! server-side) or the API bearer token. The app asks /api/whoami on load and
-//! shows the login view when the session is missing or expired.
+//! shows the login view when the session is missing or expired. With neither a
+//! login nor a token configured the server is open: whoami reports open:true
+//! and the app renders straight away.
 
 use gloo_net::http::Request;
 use leptos::either::Either;
@@ -53,6 +55,9 @@ struct Api {
     me: RwSignal<String>,
     classic_on: RwSignal<bool>,
     oidc_on: RwSignal<bool>,
+    /// no login and no API token configured: the server is open, so the header
+    /// must not offer a logout that would just strand the user on the login view
+    open_on: RwSignal<bool>,
     runs: RwSignal<Vec<Run>>,
     schedules: RwSignal<Vec<Sched>>,
     log_open: RwSignal<Option<u64>>,
@@ -157,6 +162,7 @@ pub fn App() -> impl IntoView {
         me: RwSignal::new(String::new()),
         classic_on: RwSignal::new(false),
         oidc_on: RwSignal::new(false),
+        open_on: RwSignal::new(false),
         runs: RwSignal::new(vec![]),
         schedules: RwSignal::new(vec![]),
         log_open: RwSignal::new(None),
@@ -175,6 +181,8 @@ pub fn App() -> impl IntoView {
                     .set(w.get("classic").and_then(Value::as_bool).unwrap_or(false));
                 a.oidc_on
                     .set(w.get("oidc").and_then(Value::as_bool).unwrap_or(false));
+                a.open_on
+                    .set(w.get("open").and_then(Value::as_bool).unwrap_or(false));
                 a.me.set(
                     w.get("user")
                         .and_then(Value::as_str)
@@ -261,6 +269,22 @@ fn LoginView() -> impl IntoView {
                 } else {
                     Either::Right(view! { <div/> })
                 }}
+                // neither form available: almost always a plain --serve without
+                // login flags (or a token-only server the browser can't use), so
+                // say so instead of leaving an empty card
+                {move || if !a.classic_on.get() && !a.oidc_on.get() {
+                    Either::Left(view! {
+                        <p class="msg">
+                            "No UI login is configured on this server. Start it with "
+                            <code>"--authuser <u> --authpassfile <f>"</code>
+                            " or the OIDC flags. A bearer token ("
+                            <code>"--apitoken"</code>
+                            ") authenticates scripts only - a browser cannot send it."
+                        </p>
+                    })
+                } else {
+                    Either::Right(view! { <div/> })
+                }}
                 <p class="msg">{move || msg.get()}</p>
             </section>
         </main>
@@ -301,8 +325,14 @@ fn Header() -> impl IntoView {
             <span class="tok">
                 {move || if a.authed.get() {
                     Either::Left(view! {
-                        <span class="who">{move || a.me.get()}</span>
-                        <button on:click=do_logout>"logout"</button>
+                        <span class="who">{move || if a.open_on.get() { "open - no login".to_string() } else { a.me.get() }}</span>
+                        {move || if a.open_on.get() {
+                            Either::Right(view! { <span/> })
+                        } else {
+                            Either::Left(view! {
+                                <button on:click=do_logout>"logout"</button>
+                            })
+                        }}
                     })
                 } else {
                     Either::Right(view! { <span/> })

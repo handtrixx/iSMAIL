@@ -24,10 +24,14 @@
   UI is one page baked into the binary — no assets, no CDN. It talks to the same
   <a href="api.html">HTTP API</a>, so anything you can do here you can script.</p>
 
-  <h2>API token</h2>
-  <p>The token field at the top holds the bearer token. It is kept in
-  <code>sessionStorage</code> — per tab, gone when the tab closes, never sent anywhere except
-  your iSMAIL server.</p>
+  <h2>Sign in</h2>
+  <p>The UI authenticates with a session cookie, never with the bearer token — a browser cannot
+  attach an <code>Authorization</code> header to a page. Start the server with
+  <code>--authuser &lt;u&gt; --authpassfile &lt;f&gt;</code> to get a username/password form, or with the
+  OIDC flags to get a <i>sign in with the identity provider</i> button (Keycloak, Authentik, Entra).
+  With neither configured the page opens immediately: that is the <b>open</b> API, so keep the bind
+  address on <code>127.0.0.1</code> or put the port behind a reverse proxy. A token-only server
+  (<code>--apitoken</code> without a UI login) has nothing to sign in with and says so on the page.</p>
 
   <h2>Run tab: ad-hoc syncs</h2>
   <p>The form covers the everyday flags: host/user/password for both sides, ports,
