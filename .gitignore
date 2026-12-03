@@ -3,3 +3,4 @@ old-ts/
 rustup-install.log
 wasm/
 wasm-bindgen-*/
+.playwright-cli/
