@@ -135,6 +135,9 @@ cargo test --no-default-features   # fastest engine-only loop (no wasm)
 python3 scripts/osv-check.py       # supply chain: fixes, or dated accepts in osv-allow.toml
 ```
 
+The dev profile uses `line-tables-only` debuginfo (small `target/debug`, fast linking);
+`./run clean` wipes `target/` completely.
+
 UI changes need the wasm build **before** the binary build (the binary embeds `wasm/`);
 `./run build` detects a stale `wasm/` and rebuilds it first, `./run wasm` does it by hand.
 CI (Gitea Actions) runs all of the above plus gitleaks,
