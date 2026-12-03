@@ -118,19 +118,26 @@ a second schema that can drift.
 ## Development
 
 Full setup and workflow: **[developer guide](https://handtrixx.github.io/iSMAIL/dev.html)**
-(`docs/dev.html`). The short version:
+(`docs/dev.html`). The short version — `./run` is the project's task runner (the
+`package.json`-scripts equivalent), so dev and CI use the same commands:
 
 ```sh
-cargo test                              # engine + API + auth + scheduler + UI-embedding tests
-cargo test --no-default-features        # fastest engine-only loop (no wasm)
-cargo fmt -- --check
-cargo clippy --all-targets -- -D warnings
-cargo clippy -p ismail-ui --target wasm32-unknown-unknown -- -D warnings
-python3 scripts/osv-check.py            # supply chain: fixes, or dated accepts in osv-allow.toml
+./run dev                 # debug build, loopback :8121, open API+UI (dev only)
+./run dev-auth            # same, with a generated classic login for the UI
+./run start               # release binary + bearer token + login (prod shape, locally)
+./run smoke               # throwaway server + the API/UI contract checks CI makes
+./run lint && ./run test  # fmt + clippy -D warnings, both feature configs
+./run ci                  # the whole local gate, in CI order
+./run ci-docker           # same gates in the pinned CI image, no local toolchain needed
+
+cargo test                # (plain cargo works too: engine + API + auth + scheduler + UI)
+cargo test --no-default-features   # fastest engine-only loop (no wasm)
+python3 scripts/osv-check.py       # supply chain: fixes, or dated accepts in osv-allow.toml
 ```
 
 UI changes need the wasm build **before** the binary build (the binary embeds `wasm/`);
-see the guide for the exact order. CI (Gitea Actions) runs all of the above plus gitleaks,
+`./run build` detects a stale `wasm/` and rebuilds it first, `./run wasm` does it by hand.
+CI (Gitea Actions) runs all of the above plus gitleaks,
 the image build with a size assert, and a serve smoke test; the Stalwart-backed **e2e round
 trip** (seed → sync → dedup verify → cleanup, throwaway test accounts) runs on schedule or
 via workflow dispatch. Push to Gitea `main` — it mirrors to GitHub; never force-push.

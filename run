@@ -1,0 +1,395 @@
+#!/usr/bin/env bash
+# iSMAIL task runner - the project's "package.json scripts" for a Rust repo.
+# One entry point for the local inner loop and for the CI gates, so the two
+# cannot drift apart: .gitea/workflows/ci.yml and ./run ci describe the same
+# checks. Everything here is side-effect local: credentials and state go to
+# .local/ (gitignored), never to the repo or to the real /data stacks.
+#
+#   ./run <command>        help for the full list
+set -euo pipefail
+cd "$(dirname "$0")"
+
+# ---------- configuration (override with env) ----------
+PORT="${PORT:-8121}"                     # dev/start listen port
+VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)"
+WBG="$(grep -A1 'name = "wasm-bindgen"' Cargo.lock | sed -n 's/^version = "\([^"]*\)"/\1/p')"
+RUST_IMG="rust:1.99.1-slim-bookworm"     # same pin as CI
+LOCAL=".local"
+REL="target/release/ismail"
+SIZE_LIMIT=6500000                       # CI size guard (bytes, musl release binary)
+
+say()  { printf '%s\n' "$*"; }
+warn() { printf 'warning: %s\n' "$*" >&2; }
+die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+need() { command -v "$1" >/dev/null 2>&1 || die "$1 not found - $2"; }
+
+# Refuse to start on a port something already holds (an older ismail run is the
+# common case) instead of dying with a bare "Address already in use".
+# $2 is the retry hint to show, e.g. "PORT=8123 ./run dev".
+check_free() {
+    if (exec 3<>/dev/tcp/127.0.0.1/"$1") 2>/dev/null; then
+        exec 3>&- 3<&- || true
+        die "port $1 is already in use - stop the other server, or: $2"
+    fi
+}
+
+# secret <chars> - alphanumeric token. tr dies of SIGPIPE once head has its
+# bytes, so the command substitution swallows that status (pipefail would
+# otherwise report a failure even though the token is fine).
+secret() {
+    local n="$1" t
+    t="$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c "$n"; exit 0)"
+    [ "${#t}" -ge "$n" ] || die "cannot read /dev/urandom"
+    printf '%s' "$t"
+}
+
+# The one trap of this repo (docs/dev.html): the binary embeds wasm/ through
+# include_bytes!, so building it before the wasm ships a stale UI. Detect it.
+wasm_stale() {
+    [ -f wasm/ismail_ui_bg.wasm ] || return 0
+    [ -n "$(find ui/src ui/Cargo.toml static/loader.html Cargo.toml \
+        -newer wasm/ismail_ui_bg.wasm -print -quit 2>/dev/null)" ]
+}
+
+# wasm/ + glue, only when the UI sources or the manifest changed since.
+ensure_wasm() {
+    if wasm_stale; then
+        say "UI sources newer than wasm/ - rebuilding the wasm bundle first"
+        cmd_wasm
+    fi
+}
+
+cmd_wasm() {
+    need cargo "install the Rust toolchain (see docs/dev.html)"
+    rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown \
+        || die "rustup target add wasm32-unknown-unknown (needed for the UI)"
+    local have="none"
+    if command -v wasm-bindgen >/dev/null 2>&1; then
+        have="$(wasm-bindgen --version | awk '{print $2}')"
+    fi
+    [ "$have" = "$WBG" ] || die "wasm-bindgen CLI is $have, Cargo.lock wants $WBG
+  fix: cargo install wasm-bindgen-cli --locked --version $WBG"
+    cargo build -p ismail-ui --target wasm32-unknown-unknown --release
+    wasm-bindgen --target web --out-dir wasm target/wasm32-unknown-unknown/release/ismail_ui.wasm
+    say "wasm/ rebuilt ($(wc -c < wasm/ismail_ui_bg.wasm) bytes) - the binary now picks it up"
+}
+
+# ---------- environments ----------
+
+# dev: debug build, loopback, no auth -> the server and the UI are OPEN.
+cmd_dev() {
+    ensure_wasm
+    check_free "$PORT" "PORT=8123 ./run dev"
+    mkdir -p "$LOCAL/dev"
+    chmod 700 "$LOCAL" "$LOCAL/dev" 2>/dev/null || true
+    say "dev: OPEN server (no token, no login) on http://127.0.0.1:$PORT - loopback only"
+    exec cargo run -q -p ismail -- --serve --listen "127.0.0.1:$PORT" \
+        --schedulefile "$LOCAL/dev/schedules.json"
+}
+
+# dev-auth: like dev but with the classic login, so the sign-in path is testable.
+cmd_dev_auth() {
+    ensure_wasm
+    check_free "$PORT" "PORT=8123 ./run dev-auth"
+    mkdir -p "$LOCAL/dev"
+    chmod 700 "$LOCAL" "$LOCAL/dev" 2>/dev/null || true
+    if [ ! -f "$LOCAL/dev/authpass" ]; then
+        umask 077
+        printf '%s' "$(secret 24)" > "$LOCAL/dev/authpass"
+        say "generated UI login: user dev / password $(cat "$LOCAL/dev/authpass")"
+        say "(stored in $LOCAL/dev/authpass - gitignored; delete the file to rotate)"
+    else
+        say "dev login: user dev, password in $LOCAL/dev/authpass"
+    fi
+    say "dev-auth: http://127.0.0.1:$PORT (classic login, no bearer token)"
+    exec cargo run -q -p ismail -- --serve --listen "127.0.0.1:$PORT" \
+        --authuser dev --authpassfile "$LOCAL/dev/authpass" \
+        --schedulefile "$LOCAL/dev/schedules.json"
+}
+
+# start: release binary with token AND login - the shape a real deployment uses.
+cmd_start() {
+    ensure_wasm
+    check_free "$PORT" "PORT=8123 ./run start"
+    mkdir -p "$LOCAL/prod"
+    chmod 700 "$LOCAL" "$LOCAL/prod" 2>/dev/null || true
+    umask 077
+    [ -f "$LOCAL/prod/token" ] || printf '%s' "$(secret 40)" > "$LOCAL/prod/token"
+    [ -f "$LOCAL/prod/authpass" ] || printf '%s' "$(secret 24)" > "$LOCAL/prod/authpass"
+    cargo build --release -p ismail
+    say "start: http://127.0.0.1:$PORT (bearer token for scripts, user admin for the UI)"
+    say "  api token: $(cat "$LOCAL/prod/token")   (curl -H \"Authorization: Bearer ...\")"
+    say "  ui login:  admin / $(cat "$LOCAL/prod/authpass")"
+    say "  both live in $LOCAL/prod/ (gitignored)"
+    exec "$REL" --serve --listen "127.0.0.1:$PORT" \
+        --apitokenfile "$LOCAL/prod/token" \
+        --authuser admin --authpassfile "$LOCAL/prod/authpass" \
+        --schedulefile "$LOCAL/prod/schedules.json"
+}
+
+# ---------- builds ----------
+
+cmd_build() {
+    ensure_wasm
+    cargo build --release -p ismail
+    say "built $REL ($(wc -c < "$REL") bytes) - ./run start runs it"
+}
+
+# build-musl: the image's static binary + the CI size guard.
+cmd_build_musl() {
+    ensure_wasm
+    rustup target list --installed 2>/dev/null | grep -qx x86_64-unknown-linux-musl \
+        || die "rustup target add x86_64-unknown-linux-musl (and apt install musl-tools)"
+    cargo build --release -p ismail --target x86_64-unknown-linux-musl
+    b="target/x86_64-unknown-linux-musl/release/ismail"
+    size=$(wc -c < "$b")
+    say "musl release binary: $b ($size bytes, wasm alone $(wc -c < wasm/ismail_ui_bg.wasm))"
+    [ "$size" -lt "$SIZE_LIMIT" ] || die "binary over $SIZE_LIMIT bytes - check ui crate size (CI gate)"
+}
+
+# build-docker: the scratch image, tagged with the Cargo version (no :latest).
+cmd_build_docker() {
+    need docker "docker is not available here (the image builds on the homelab host)"
+    # the image builds its own wasm in the ui stage - no local wasm/ needed
+    docker build -t "ismail:$VERSION" --build-arg "VERSION=$VERSION" \
+        --build-arg "REVISION=$(git rev-parse HEAD)" .
+    say "built ismail:$VERSION - run it with ./run docker"
+}
+
+cmd_docker() {
+    need docker "docker is not available here"
+    mkdir -p "$LOCAL/docker"
+    chmod 777 "$LOCAL/docker" 2>/dev/null || true   # container user is 65534
+    # world-readable on purpose: uid 65534 in the container must read them, and
+    # these are throwaway local credentials (a real host uses root:65534 640)
+    umask 022
+    say "ismail:$VERSION on http://127.0.0.1:$PORT (token+login in $LOCAL/docker/)"
+    [ -f "$LOCAL/docker/token" ] || printf '%s' "$(secret 40)" > "$LOCAL/docker/token"
+    [ -f "$LOCAL/docker/authpass" ] || printf '%s' "$(secret 24)" > "$LOCAL/docker/authpass"
+    say "  api token: $(cat "$LOCAL/docker/token")"
+    say "  ui login:  admin / $(cat "$LOCAL/docker/authpass")"
+    exec docker run --rm -p "127.0.0.1:$PORT:8120" -v "$PWD/$LOCAL/docker:/data" "ismail:$VERSION" \
+        --serve --listen 0.0.0.0:8120 --apitokenfile /data/token \
+        --authuser admin --authpassfile /data/authpass --schedulefile /data/schedules.json
+}
+
+# ---------- quality gates ----------
+
+cmd_lint() {
+    need cargo "install the Rust toolchain"
+    # `rustup component list --installed` prints target-suffixed names (rustfmt-x86_64-...)
+    rustup component list --installed 2>/dev/null | grep -q '^rustfmt' \
+        || die "rustup component add rustfmt"
+    rustup component list --installed 2>/dev/null | grep -q '^clippy' \
+        || die "rustup component add clippy"
+    say "== cargo fmt --all -- --check"
+    cargo fmt --all -- --check
+    # CI checks out without wasm/ (build artifact), where the default `ui` feature
+    # cannot compile - there the engine is linted with --no-default-features.
+    if [ -d wasm ]; then
+        say "== clippy (host, all targets, embedded UI)"
+        cargo clippy -p ismail --all-targets -- -D warnings
+    else
+        say "== clippy (host, all targets, engine only - no wasm/ in this checkout)"
+        cargo clippy -p ismail --no-default-features --all-targets -- -D warnings
+    fi
+    say "== clippy (ui crate, wasm target)"
+    rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown \
+        || die "rustup target add wasm32-unknown-unknown"
+    cargo clippy -p ismail-ui --target wasm32-unknown-unknown -- -D warnings
+}
+
+cmd_test() {
+    say "== cargo test (engine only, no wasm UI)"
+    cargo test -p ismail --no-default-features
+    if [ -d wasm ]; then
+        ensure_wasm
+        say "== cargo test (with the embedded UI)"
+        cargo test -p ismail
+    else
+        say "skipping the UI feature test run: no wasm/ yet (./run wasm)"
+    fi
+}
+
+cmd_osv() {
+    need python3 "python3 is needed for the OSV supply-chain gate"
+    python3 scripts/osv-check.py
+}
+
+# smoke state (globals: the EXIT trap runs after the function scope is gone)
+SMOKE_PIDS=""
+SMOKE_DIR=""
+
+# smoke: the API/UI contract against a throwaway server on one free port.
+cmd_smoke() {
+    [ -x "$REL" ] || { ensure_wasm; cargo build --release -p ismail; }
+    need curl "curl is needed for the smoke checks"
+    local port token user pass base dir bin
+    port="${SMOKE_PORT:-$(( (RANDOM % 900) + 18120 ))}"
+    check_free "$port" "SMOKE_PORT=18999 ./run smoke"
+    check_free "$((port + 1))" "SMOKE_PORT=18999 ./run smoke"
+    SMOKE_DIR="$(mktemp -d)"
+    dir="$SMOKE_DIR"
+    token="smoke-token-not-a-secret"
+    user="smokeadmin"
+    pass="smoke-password-not-a-secret"
+    base="http://127.0.0.1:$port"
+    bin="$REL"
+    printf '%s' "$pass" > "$dir/authpass"
+    printf '%s' "$token" > "$dir/apitoken"
+
+    # every server this command starts is registered here and killed on exit
+    stop() {
+        for p in ${SMOKE_PIDS:-}; do kill "$p" 2>/dev/null || true; wait "$p" 2>/dev/null || true; done
+        SMOKE_PIDS=""
+    }
+    cleanup() {
+        stop
+        if [ -n "${SMOKE_DIR:-}" ]; then rm -rf "$SMOKE_DIR"; SMOKE_DIR=""; fi
+    }
+    trap cleanup EXIT INT TERM
+    serve() { # serve <port> <extra args...> - start one throwaway server, wait for it
+        local lport="$1"; shift
+        "$bin" --serve --listen "127.0.0.1:$lport" "$@" > "$dir/server-$lport.log" 2>&1 &
+        SMOKE_PIDS="$SMOKE_PIDS $!"
+        local i up=no
+        for i in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS -m 2 "http://127.0.0.1:$lport/api/whoami" >/dev/null 2>&1; then
+                up=yes; break
+            fi
+            sleep 0.3
+        done
+        [ "$up" = yes ] || { cat "$dir/server-$lport.log" >&2; die "server did not come up on $lport"; }
+    }
+    check() { # check <description> <expected> <actual>
+        if [ "$2" = "$3" ]; then say "  ok   $1"
+        else die "  FAIL $1: expected [$2] got [$3]"; fi
+    }
+    status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+    body() { curl -s "$@"; }
+
+    serve "$port" --apitokenfile "$dir/apitoken" --authuser "$user" \
+        --authpassfile "$dir/authpass" --schedulefile "$dir/schedules.json"
+
+    say "smoke: $base (token + classic login)"
+    check "version without token -> 401" "401" "$(status "$base/api/version")"
+    check "version with token -> 200" "200" "$(status -H "Authorization: Bearer $token" "$base/api/version")"
+    body -H "Authorization: Bearer $token" "$base/api/version" | grep -q "\"version\":\"$VERSION\"" \
+        || die "  FAIL version body does not carry $VERSION"
+    local who; who="$(body "$base/api/whoami")"
+    echo "$who" | grep -q '"classic":true' || die "  FAIL whoami classic: $who"
+    echo "$who" | grep -q '"open":false' || die "  FAIL whoami open: $who"
+    echo "$who" | grep -q '"authed":false' || die "  FAIL whoami authed: $who"
+    say "  ok   whoami: classic:true, token:true, open:false, authed:false"
+    check "login with wrong creds -> 401" "401" \
+        "$(status -X POST -H 'Content-Type: application/json' -d "{\"user\":\"$user\",\"password\":\"nope\"}" "$base/api/login")"
+    check "login ok -> 200" "200" \
+        "$(status -c "$dir/cookies" -X POST -H 'Content-Type: application/json' -d "{\"user\":\"$user\",\"password\":\"$pass\"}" "$base/api/login")"
+    check "session cookie opens the API" "200" "$(status -b "$dir/cookies" "$base/api/runs")"
+    check "unknown api path -> 404" "404" "$(status -H "Authorization: Bearer $token" "$base/api/nope")"
+    if [ -d wasm ]; then
+        body "$base/" | grep -q '<title>iSMAIL - operations</title>' || die "  FAIL UI not served at /"
+        say "  ok   UI served at /"
+        local ct; ct="$(curl -s -o "$dir/app.wasm" -w '%{content_type}' "$base/app.wasm")"
+        check "app.wasm content-type" "application/wasm" "$ct"
+        [ "$(wc -c < "$dir/app.wasm")" -gt 50000 ] || die "  FAIL app.wasm suspiciously small"
+        say "  ok   app.wasm embedded ($(wc -c < "$dir/app.wasm") bytes)"
+    fi
+    stop
+
+    # open mode: no token, no login -> whoami says open and the API is reachable
+    local oport=$((port + 1))
+    serve "$oport" --schedulefile "$dir/open-sched.json"
+    local ow; ow="$(body "http://127.0.0.1:$oport/api/whoami")"
+    echo "$ow" | grep -q '"open":true' || { cat "$dir/server-$oport.log" >&2; die "  FAIL open-mode whoami: $ow"; }
+    say "  ok   open-mode whoami reports open:true"
+    check "open-mode version without creds -> 200" "200" \
+        "$(status "http://127.0.0.1:$oport/api/version")"
+    stop
+    say "smoke: all checks passed"
+}
+
+# ci: everything the pipeline enforces, in the same order, on this machine.
+cmd_ci() {
+    cmd_wasm        # first, so lint/test/smoke see the current UI
+    cmd_lint
+    cmd_test
+    cmd_osv
+    cmd_build_musl
+    cmd_smoke
+    say "ci: local gate green - push to Gitea main and watch the pipeline"
+}
+
+# ci-docker: the same gates in the pinned CI image, no local toolchain needed.
+cmd_ci_docker() {
+    need docker "docker is not available here"
+    say "== fmt + clippy + tests in $RUST_IMG (engine only, like the CI test job)"
+    docker run --rm -v "$PWD:/src" -w /src "$RUST_IMG" sh -c '
+        rustup component add rustfmt clippy
+        rustup target add wasm32-unknown-unknown
+        cargo fmt --all -- --check
+        cargo clippy -p ismail --no-default-features --all-targets -- -D warnings
+        cargo test -p ismail --no-default-features
+        cargo clippy -p ismail-ui --target wasm32-unknown-unknown -- -D warnings'
+    say "== OSV gate"
+    docker run --rm -v "$PWD:/src" -w /src python:3.12-alpine python3 scripts/osv-check.py
+    say "ci-docker: green (the pipeline also builds the image and smokes it)"
+}
+
+cmd_clean() {
+    cargo clean
+    rm -rf target/wasm32-unknown-unknown
+    say "removed target/ (wasm/ kept; $LOCAL/ keeps its credentials - delete by hand)"
+}
+
+usage() {
+    cat <<'TXT'
+iSMAIL task runner - ./run <command>
+
+environments
+  dev           debug build, loopback :8121, NO auth -> open API and open UI (dev only!)
+  dev-auth      like dev, plus a generated classic login (user dev) so sign-in is testable
+  start         release binary with bearer token AND login - the production shape, locally
+  docker        run the ismail:<version> image with a local data dir
+  smoke         throwaway server + the API/UI contract checks (same assertions as CI)
+
+builds
+  wasm          rebuild wasm/ + wasm-bindgen glue (run before any build that embeds the UI)
+  build         release binary for this host (auto-rebuilds wasm when the UI changed)
+  build-musl    static musl binary + the CI size guard (what the image uses)
+  build-docker  scratch image, tagged ismail:<Cargo version>
+
+gates
+  lint          cargo fmt --check + clippy -D warnings (host and wasm crate)
+  test          cargo test both feature configs (engine, then with the UI)
+  osv           OSV.dev supply-chain gate (scripts/osv-check.py + allowlist)
+  ci            lint + test + osv + wasm + build-musl + smoke, in CI order
+  ci-docker     the CI test job inside the pinned rust:1.99.1-slim-bookworm image
+
+misc
+  clean         cargo clean (wasm/ and .local/ are kept)
+
+environment overrides: PORT=<port> SMOKE_PORT=<port> for dev/start/docker/smoke.
+TXT
+}
+
+case "${1:-help}" in
+    dev) cmd_dev ;;
+    dev-auth) cmd_dev_auth ;;
+    start) cmd_start ;;
+    docker) cmd_docker ;;
+    smoke) cmd_smoke ;;
+    wasm) cmd_wasm ;;
+    build) cmd_build ;;
+    build-musl) cmd_build_musl ;;
+    build-docker) cmd_build_docker ;;
+    lint) cmd_lint ;;
+    test) cmd_test ;;
+    osv) cmd_osv ;;
+    ci) cmd_ci ;;
+    ci-docker) cmd_ci_docker ;;
+    clean) cmd_clean ;;
+    -h|--help|help) usage ;;
+    *) usage; die "unknown command: $1" ;;
+esac

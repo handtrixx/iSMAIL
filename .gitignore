@@ -4,3 +4,5 @@ rustup-install.log
 wasm/
 wasm-bindgen-*/
 .playwright-cli/
+# ./run dev|dev-auth|start|docker keep their local state and credentials here
+.local/
