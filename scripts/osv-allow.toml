@@ -3,3 +3,12 @@
 #
 # RUSTSEC-2026-0543 (chrono, "unmaintained"): resolved in v0.6.0 - chrono was
 # replaced by the maintained `time` crate, entry removed from this register.
+
+# RUSTSEC-2024-0436 (paste 1.0.15, "unmaintained", no fix released): compile-time
+# proc-macro pulled in by leptos (ismail-ui member only); its output is baked in
+# at build time, no runtime code in the shipped musl binary, and the advisory
+# records maintenance status - no CVE. Unavoidable while the Leptos UI exists.
+[[accept]]
+id = "RUSTSEC-2024-0436"
+package = "paste"
+review-by = "2027-03-01"

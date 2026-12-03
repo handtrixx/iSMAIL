@@ -80,7 +80,11 @@ fn main() {
         };
         if let Some(path) = path {
             match std::fs::read_to_string(&path) {
-                Ok(s) => args.extend(options::tokenize_optionsfile(&s)),
+                Ok(s) => {
+                    args.extend(options::normalize_option_tokens(
+                        options::tokenize_optionsfile(&s),
+                    ));
+                }
                 Err(e) => {
                     eprintln!("iSMAIL: can't read optionsfile {path}: {e}");
                     std::process::exit(EXIT_CONFIG);

@@ -133,9 +133,12 @@ jobs:
           done
           echo "$st" | grep -q '"exit":1' || { echo "run did not exit 1 as expected: $st"; exit 1; }
 
-          # transcript exists, and never leaks the passwords
+          # transcript exists, shows WHY the run failed (error + exit line -
+          # silent exit 1 regression seen live on the dry stack 2026-12-03),
+          # and never leaks the passwords
           log=$(curl -fsS -H "Authorization: Bearer citest-token" "http://ismail-smoke:8120/api/runs/$rid/log")
           [ -n "$log" ] || { echo "run transcript is empty"; exit 1; }
+          echo "$log" | grep -q 'Exiting with return value 1' || { echo "transcript lacks imapsync exit line"; exit 1; }
           if echo "$log" | grep -q "$CANARY"; then echo "PASSWORD LEAK in transcript"; exit 1; fi
 
           # schedules CRUD over HTTP

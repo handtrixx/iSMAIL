@@ -145,7 +145,15 @@ fn start_run(
         };
         let code = match sync::run(&cfg, &mut sink) {
             Ok(_) => 0,
-            Err(_) => 1,
+            Err(e) => {
+                // parity with the CLI path: a failed run must end visibly -
+                // error line + imapsync exit line inside the transcript
+                // (live dry stack 2026-12-03 showed a silent exit 1 otherwise)
+                use std::fmt::Write as _;
+                let _ = writeln!(sink, "iSMAIL: {e}");
+                crate::report::exit_line(&mut sink, 1);
+                1
+            }
         };
         let mut runs = st2.runs.lock().unwrap();
         if let Some(r) = runs.get_mut(&id) {

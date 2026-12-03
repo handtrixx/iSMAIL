@@ -89,6 +89,22 @@ pub fn tokenize_optionsfile(s: &str) -> Vec<String> {
     out
 }
 
+/// GetOptionsFromString accepts bare `key=value` tokens; parse() only knows
+/// `--key=value`. Prefix expanded optionsfile tokens (parity bug found live
+/// on the dry stack 2026-12-03: bare tokens were silently skipped -> exit 101).
+pub fn normalize_option_tokens(tokens: Vec<String>) -> Vec<String> {
+    tokens
+        .into_iter()
+        .map(|t| {
+            if t.starts_with("--") {
+                t
+            } else {
+                format!("--{t}")
+            }
+        })
+        .collect()
+}
+
 fn is_value_ok(spec: &FlagSpec, v: &str) -> bool {
     match spec.ftype.as_str() {
         "int" => v.parse::<i64>().is_ok(),
@@ -309,5 +325,33 @@ mod tests {
     fn optionsfile_tokenizer() {
         let t = tokenize_optionsfile("--host1 imap.x.com --password1 \"two words\"");
         assert_eq!(t, vec!["--host1", "imap.x.com", "--password1", "two words"]);
+    }
+
+    #[test]
+    fn optionsfile_bare_tokens_get_dashes() {
+        // GetOptionsFromString style: bare key=value and bare flags
+        let t = normalize_option_tokens(tokenize_optionsfile(
+            "host1=imap.x.com password1=\"two words\" dry --ssl1",
+        ));
+        assert_eq!(
+            t,
+            vec![
+                "--host1=imap.x.com",
+                "--password1=two words",
+                "--dry",
+                "--ssl1"
+            ]
+        );
+        let p = parse(&t).unwrap();
+        assert_eq!(
+            p.values.get("host1").map(String::as_str),
+            Some("imap.x.com")
+        );
+        assert_eq!(
+            p.values.get("password1").map(String::as_str),
+            Some("two words")
+        );
+        assert!(p.flags.get("dry").copied().unwrap_or(false));
+        assert!(p.flags.get("ssl1").copied().unwrap_or(false));
     }
 }
