@@ -11,8 +11,10 @@ container is disposable, binds only to the throwaway job network, and the
 same literal appears in the public repo. Canary password tests use
 CIPW-*-canarypw markers, also non-secret.
 """
+# allowlist regexes are matched against the captured SECRET, not the line:
+# curl-auth-header captures just the token ("citest-token"). Verified locally
+# with the v8.30.1 binary on 2026-12-03.
 regexes = [
-  '''Bearer citest-token''',
-  '''apitoken citest-token''',
+  '''^citest-token$''',
   '''CIPW-[0-9]+-canarypw''',
 ]

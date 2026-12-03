@@ -10,6 +10,8 @@
 # crate version - the guard below fails the build if they drift.
 FROM rust:1.99.1-slim-bookworm AS ui
 ARG WBG=0.2.130
+# curl is NOT in this slim image (verified host build 2026-12-03: "curl: not found")
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
 RUN rustup target add wasm32-unknown-unknown
 WORKDIR /s
 COPY Cargo.toml Cargo.lock ./
