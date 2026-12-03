@@ -1,6 +1,7 @@
 //! iSMAIL - Rust rewrite of imapsync with 100% CLI compatibility, plus
 //! iSMAIL extensions: --serve (web API + UI + in-app scheduler).
 //! Story homelab/tracker#100 (closed), follow-ups #101.
+//! Task runner: ./run at the repo root (same commands as .gitea/workflows/ci.yml).
 
 mod api;
 mod auth;
