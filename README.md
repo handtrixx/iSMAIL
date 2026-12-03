@@ -92,7 +92,8 @@ Full details (volume ownership for uid 65534, reverse-proxy/TLS) in the
 Project site: **<https://handtrixx.github.io/iSMAIL/>** —
 [quickstart](https://handtrixx.github.io/iSMAIL/quickstart.html) ·
 [web API](https://handtrixx.github.io/iSMAIL/api.html) ·
-[UI & scheduler](https://handtrixx.github.io/iSMAIL/ui.html).
+[UI & scheduler](https://handtrixx.github.io/iSMAIL/ui.html) ·
+[developer guide](https://handtrixx.github.io/iSMAIL/dev.html).
 Sources live in [`docs/`](docs/).
 
 ## Compatibility contract (generated, not hand-written)
@@ -116,13 +117,23 @@ a second schema that can drift.
 
 ## Development
 
+Full setup and workflow: **[developer guide](https://handtrixx.github.io/iSMAIL/dev.html)**
+(`docs/dev.html`). The short version:
+
 ```sh
-cargo test   # 30 tests: contract, production flag sets, mock-server e2e, API, scheduler
+cargo test                              # engine + API + auth + scheduler + UI-embedding tests
+cargo test --no-default-features        # fastest engine-only loop (no wasm)
+cargo fmt -- --check
 cargo clippy --all-targets -- -D warnings
+cargo clippy -p ismail-ui --target wasm32-unknown-unknown -- -D warnings
+python3 scripts/osv-check.py            # supply chain: fixes, or dated accepts in osv-allow.toml
 ```
 
-CI (Gitea Actions) runs clippy, tests, the image build (with a < 4 MB size assert) and a serve
-smoke test (auth, UI, transcript hygiene, schedule CRUD).
+UI changes need the wasm build **before** the binary build (the binary embeds `wasm/`);
+see the guide for the exact order. CI (Gitea Actions) runs all of the above plus gitleaks,
+the image build with a size assert, and a serve smoke test; the Stalwart-backed **e2e round
+trip** (seed → sync → dedup verify → cleanup, throwaway test accounts) runs on schedule or
+via workflow dispatch. Push to Gitea `main` — it mirrors to GitHub; never force-push.
 
 ## Status
 

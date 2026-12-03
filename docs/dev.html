@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Developer guide — iSMAIL</title>
+<meta name="description" content="iSMAIL developer guide: toolchain setup, inner loop, wasm UI build order, quality gates, CI and e2e, repo conventions.">
+<link rel="stylesheet" href="docs.css">
+<link rel="icon" type="image/svg+xml" href="ismail-logo.svg">
+</head>
+<body>
+<main>
+  <h1><img class="mark" src="ismail-logo.svg" alt="">i<span class="m">SMAIL</span> <span style="font-size:1rem;color:var(--dim)">/ developer guide</span></h1>
+  <nav>
+    <a href="index.html">home</a>
+    <a href="quickstart.html">quickstart</a>
+    <a href="api.html">API</a>
+    <a href="ui.html">UI &amp; scheduler</a>
+    <a href="dev.html">developer</a>
+    <a href="compliance.html">compliance</a>
+  </nav>
+
+  <h2>Toolchain</h2>
+  <p>One stable Rust toolchain plus two extras. On Ubuntu/Debian (also what the CI images use):</p>
+  <pre><code>curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+. "$HOME/.cargo/env"
+rustup component add rustfmt clippy
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --locked --version 0.2.130   # must match Cargo.lock
+sudo apt-get install -y pkg-config make    # C bits needed by `ring`</code></pre>
+  <p><b>wasm-bindgen-cli must match the <code>wasm-bindgen</code> version in <code>Cargo.lock</code></b> —
+  a mismatch fails the UI build with a confusing wasm version error.</p>
+
+  <h2>First build</h2>
+  <pre><code>git clone https://git.handtrixxx.com/homelab/ismail.git   # canonical (Gitea); GitHub is a read mirror
+cd ismail
+cargo test                              # whole suite incl. embedded UI
+cargo test --no-default-features        # engine only - fastest loop, no wasm needed</code></pre>
+
+  <h2>The UI build order (the one trap)</h2>
+  <p>Release binaries embed <code>wasm/</code> via <code>include_bytes!</code>. The wasm and its
+  wasm-bindgen glue are build artifacts, not sources, so a UI change needs this order —
+  building the binary first ships a stale UI:</p>
+  <pre><code>cargo build -p ismail-ui --target wasm32-unknown-unknown --release
+wasm-bindgen --target web --out-dir wasm target/wasm32-unknown-unknown/release/ismail_ui.wasm
+cargo build --release        # only now does the binary see the new UI</code></pre>
+  <p>For pure engine work (<code>src/imap.rs</code>, sync logic, CLI parsing) use
+  <code>--no-default-features</code> and skip the wasm dance entirely.</p>
+
+  <h2>Dev server</h2>
+  <pre><code>./target/release/ismail --serve --listen 127.0.0.1:8121 \
+    --schedulefile /tmp/dev-sched.json
+# open http://127.0.0.1:8121 - with no --apitoken/--authuser/--oidc-* flags the
+# server is OPEN: convenient locally, never do this behind a proxy.</code></pre>
+  <p>Login variants for testing auth: <code>--authuser dev --authpassfile /tmp/pw</code>
+  (classic) or the OIDC flags from the <a href="quickstart.html">quickstart</a>
+  (<code>--oidc-issuer … --oidc-clientid … --oidc-clientsecretfile … --oidc-redirect …</code>).
+  The session cookie gets its <code>Secure</code> flag only when a TLS proxy sends
+  <code>X-Forwarded-Proto: https</code>, so plain-HTTP dev logins stay cookie-happy.</p>
+
+  <h2>Quality gates (what CI enforces — run them before pushing)</h2>
+  <pre><code>cargo fmt -- --check
+cargo clippy --all-targets -- -D warnings
+cargo clippy -p ismail-ui --target wasm32-unknown-unknown -- -D warnings
+cargo test &amp;&amp; cargo test --no-default-features
+python3 scripts/osv-check.py       # supply-chain gate, see below</code></pre>
+  <ul>
+    <li><b>OSV:</b> every runtime dependency is queried against the Rust advisory DB. A flagged
+    crate is either fixed, replaced, or <b>accepted with a dated entry</b> in
+    <code>scripts/osv-allow.toml</code> — acceptance without a reason and review date is not the culture here.</li>
+    <li><b>gitleaks:</b> commit hygiene; the allowlist matches only captured test canaries.</li>
+    <li><b>CI images:</b> <code>rust:&#42;-slim</code> has no rustfmt/clippy/curl — the workflow installs
+    what it needs in-job (see <code>.gitea/workflows/ci.yml</code>).</li>
+  </ul>
+
+  <h2>CI and the e2e round trip</h2>
+  <p>Push to <b>Gitea main</b> (canonical): runs the gates above — fmt, gitleaks, OSV,
+  clippy + tests, wasm size guard, then a Docker image build plus a serve smoke test
+  (API contract, login endpoints, transcript exit line). Gitea push-mirrors to GitHub;
+  <b>never force-push</b> — the mirror keeps history straight.</p>
+  <p>The <b>e2e job</b> (real IMAP round trip against throwaway Stalwart test accounts,
+  seed → sync → dedup verify → idempotent rerun → cleanup) runs only on schedule or
+  <i>Actions → Dispatch workflow</i>, because its credentials are repo Actions secrets.
+  The scripts live in <code>scripts/e2e_seed.py</code>; Stalwart is strict: IMAP search
+  strings must be double-quoted, and STORE sets comma-separated.</p>
+
+  <h2>Repo map</h2>
+  <div class="grid">
+    <div class="card"><b>src/</b><span>imapsync-compatible engine: <code>options.rs</code> (325 option spellings), <code>imap.rs</code> (client), <code>sync.rs</code> (parity logic), <code>report.rs</code> (transcript + exit codes), <code>api.rs</code> (HTTP API + gate), <code>auth.rs</code> (sessions + OIDC), <code>schedule.rs</code>, <code>secrets.rs</code>.</span></div>
+    <div class="card"><b>ui/</b><span>Leptos 0.8 full-Rust wasm frontend (<code>ismail-ui</code>); talks to the API with the session cookie — no token plumbing.</span></div>
+    <div class="card"><b>docs/</b><span>this site; keep pages current when the contract changes.</span></div>
+    <div class="card"><b>scripts/</b><span><code>osv-check.py</code> (+ allowlist), <code>e2e_seed.py</code>, option-spec generation.</span></div>
+  </div>
+
+  <h2>House rules</h2>
+  <ul>
+    <li><b>The CLI is the contract:</b> exit codes (0/1/64/101), transcript keys and the
+    <code>Exiting with return value N …</code> line must stay imapsync-shaped; there are tests for this.</li>
+    <li><b>TLS honesty:</b> iSMAIL always verifies the server certificate hostname — unlike
+    imapsync's <code>SSL_VERIFY_NONE</code>. Don't "fix" a hostname failure by weakening this.</li>
+    <li><b>No <code>:latest</code></b> in any compose example; tag everything.</li>
+    <li>Passwords never land in transcripts, API responses or logs — the CI smoke greps for leaks.</li>
+  </ul>
+
+  <footer>AGPL-3.0-or-later · no affiliation with Gilles Lamiral / imapsync ·
+  <a href="https://github.com/handtrixx/iSMAIL">source</a></footer>
+</main>
+</body>
+</html>
