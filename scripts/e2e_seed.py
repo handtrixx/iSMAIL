@@ -24,14 +24,15 @@ IDS = [f"<{t}>" for t in (
 )]
 
 
-def msg(tag, n):
+def msg(tag, n, marker=None):
     mid = IDS[n]
+    marker = marker or str(n)
     return (
         f"Subject: ismail e2e {tag}\r\n"
         f"From: seed@handtrixxx.com\r\n"
         f"Message-ID: {mid}\r\n"
         f"Date: Tue, 02 Dec 2026 12:00:00 +0100\r\n"
-        f"\r\nismail CI e2e body {tag}\r\n"
+        f"\r\nismail CI e2e body {tag} {marker}\r\n"
     ).encode()
 
 
@@ -58,7 +59,7 @@ def main():
             )
             m.append("INBOX", None, imaplib.Time2Internaldate(0), body)
         # duplicate: same Message-ID as message 1, different body marker
-        dup = msg(tag, 0).replace(b"e2e 0", b"e2e dup")
+        dup = msg(tag, 0, "dup")
         dup = dup.replace(
             f"Message-ID: {IDS[0]}".encode(),
             f"Message-ID: <{tag}-{IDS[0][1:-1]}>".encode(),
@@ -69,7 +70,9 @@ def main():
     elif mode == "verify":
         m = conn(u2, p2)
         m.select("INBOX")
-        typ, data = m.search(None, "TEXT", f"'ismail e2e {tag}'")
+        # Stalwart rejects single-quoted search strings (2026-12-03: BAD
+        # "Invalid sequence set") - IMAP quoted strings use double quotes.
+        typ, data = m.search(None, "TEXT", f'"ismail e2e {tag}"')
         found = len(data[0].split()) if typ == "OK" else 0
         m.logout()
         # dedup semantics (verified against imapsync): the Message-ID
@@ -82,7 +85,7 @@ def main():
         for user, pw in ((u1, p1), (u2, p2)):
             m = conn(user, pw)
             m.select("INBOX")
-            typ, data = m.search(None, "TEXT", f"'ismail e2e {tag}'")
+            typ, data = m.search(None, "TEXT", f'"ismail e2e {tag}"')
             if typ == "OK" and data[0].strip():
                 m.store(data[0], "+FLAGS", "\\Deleted")
                 m.expunge()
