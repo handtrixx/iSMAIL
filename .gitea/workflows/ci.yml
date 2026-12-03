@@ -58,8 +58,8 @@ jobs:
                   && ./run lint && ./run test'
       - name: ui wasm build + release binary size guard (musl bytes, store-independent)
         run: |
-          docker run --rm -e WBG -v "$PWD:/src" -w /src
-            -v ismail-cargo-registry:/usr/local/cargo/registry
+          docker run --rm -e WBG -v "$PWD:/src" -w /src \
+            -v ismail-cargo-registry:/usr/local/cargo/registry \
             -v ismail-cargo-target:/src/target "$RUST_IMG" sh -c '
             set -e  # run-18 lesson: without it a missing curl cascaded into a confusing include_bytes failure
             apt-get update -qq >/dev/null 2>&1
