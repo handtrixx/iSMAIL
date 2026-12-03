@@ -34,7 +34,7 @@ jobs:
         with:
           fetch-depth: 0   # gitleaks scans the full history
       - name: secret scan (gitleaks, full git history - Annex A A.8.16)
-        run: docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMG" detect --source /repo -v --redact
+        run: docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMG" detect --source /repo --config /repo/.gitleaks.toml -v --redact
       - name: cargo fmt gate (all workspace members)
         run: docker run --rm -v "$PWD:/src" -w /src "$RUST_IMG" cargo fmt --all -- --check
       - name: dependency vulnerability check (OSV.dev - Annex A control A.8.8)

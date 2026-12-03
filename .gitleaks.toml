@@ -1,0 +1,18 @@
+# gitleaks config for the CI secret scan (.gitea/workflows/ci.yml).
+# Extends the default rule set. Every allowlist entry is a decision, not a
+# silence - same discipline as scripts/osv-allow.toml.
+[extend]
+useDefault = true
+
+[allowlist]
+description = """
+Hardcoded bearer fixture in the CI smoke test. Not a credential: the smoke
+container is disposable, binds only to the throwaway job network, and the
+same literal appears in the public repo. Canary password tests use
+CIPW-*-canarypw markers, also non-secret.
+"""
+regexes = [
+  '''Bearer citest-token''',
+  '''apitoken citest-token''',
+  '''CIPW-[0-9]+-canarypw''',
+]
