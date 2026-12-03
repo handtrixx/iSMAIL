@@ -3,7 +3,7 @@ members = ["ui"]
 
 [package]
 name = "ismail"
-version = "0.7.1"
+version = "0.7.2"
 edition = "2021"
 description = "iSMAIL - Rust rewrite of imapsync with 100% command-line compatibility"
 license = "AGPL-3.0-or-later"

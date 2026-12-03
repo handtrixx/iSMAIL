@@ -183,10 +183,15 @@ fn respond_cookie(
     ctype: &str,
     body: &str,
     cookie: &str,
+    location: Option<&str>,
 ) -> std::io::Result<()> {
+    let loc = match location {
+        Some(l) => format!("Location: {l}\r\n"),
+        None => String::new(),
+    };
     write!(
         stream,
-        "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nSet-Cookie: {cookie}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nSet-Cookie: {cookie}\r\n{loc}Connection: close\r\n\r\n{body}",
         body.len()
     )
 }
@@ -383,6 +388,7 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
             "application/json",
             "{\"ok\":true}",
             &session_cookie(&sid, &headers),
+            None,
         );
     }
     if method == "POST" && path == "/api/logout" {
@@ -395,6 +401,7 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
             "application/json",
             "{\"ok\":true}",
             "ismail_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax",
+            None,
         );
     }
     if method == "GET" && path == "/api/oidc/start" {
@@ -422,12 +429,15 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
         match crate::auth::callback(&st.auth, &st.oidc_rt, code, state) {
             Ok(user) => {
                 let sid = crate::auth::create_session(&st.sessions, &user, 8 * 3600);
+                // 302 WITHOUT Location (fixed 2026-12-03): the browser got the
+                // cookie but never navigated - the OIDC login looked broken.
                 return respond_cookie(
                     &mut stream,
                     "302 Found",
                     "text/plain",
                     "",
                     &session_cookie(&sid, &headers),
+                    Some("/"),
                 );
             }
             Err(e) => {
