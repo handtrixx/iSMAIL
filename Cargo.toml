@@ -37,9 +37,10 @@ ring = "0.17"
 
 [dev-dependencies]
 # test-only RSA keypair to sign fake OIDC id_tokens (never a shipped secret)
-rsa = "0.9"
-rand_core = { version = "0.6", features = ["getrandom"] }
-sha2 = { version = "0.10", features = ["oid"] } # oid: rsa Pkcs1v15Sign::new::<Sha256>
+# rsa 0.10 = Marvin fix (2026-12): PKCS#1 v1.5 behind the explicit pkcs1v15
+# feature, sha2 re-exported from rsa, OS RNG via default `getrandom` - no
+# rand_core/rand dev-dependency needed anymore.
+rsa = { version = "0.10", features = ["pkcs1v15"] }
 
 # Size-tuned release build (image goal: one small static binary).
 # opt-level="s": network-bound work, so speed is not the bottleneck.

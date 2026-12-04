@@ -418,8 +418,9 @@ mod tests {
     /// through the real JWKS/validation path (no network: rt is pre-seeded)
     fn oidc_fixture(aud: &str, exp_offset: i64) -> (Cfg, OidcState, String) {
         use rsa::traits::PublicKeyParts;
-        use sha2::Digest;
-        let key = rsa::RsaPrivateKey::new(&mut rand_core::OsRng, 2048).unwrap();
+        use rsa::Generate;
+        // rsa 0.10: crate-default 3072-bit keypair via the system RNG
+        let key = rsa::PrivateKey::generate();
         let claims = serde_json::json!({
             "iss": "https://idp.example.com/realms/r",
             "aud": aud,
@@ -434,17 +435,17 @@ mod tests {
             URL_SAFE_NO_PAD.encode(header.as_bytes()),
             URL_SAFE_NO_PAD.encode(claims.to_string().as_bytes())
         );
-        let digest = sha2::Sha256::digest(signing_input.as_bytes());
+        // rsa 0.10 (Marvin fix): digesting PKCS#1 v1.5 signer (pkcs1v15 feature)
         let sig = key
-            .sign(rsa::Pkcs1v15Sign::new::<sha2::Sha256>(), &digest)
+            .pkcs1v15_sign::<rsa::sha2::Sha256>(signing_input.as_bytes())
             .unwrap();
         let token = format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(&sig));
 
         let jwks = serde_json::json!({
             "keys": [{
                 "kty": "RSA", "kid": "testkey", "alg": "RS256",
-                "n": URL_SAFE_NO_PAD.encode(key.n().to_bytes_be()),
-                "e": URL_SAFE_NO_PAD.encode(key.e().to_bytes_be()),
+                "n": URL_SAFE_NO_PAD.encode(key.n_bytes()),
+                "e": URL_SAFE_NO_PAD.encode(key.e_bytes()),
             }]
         });
         let cfg = Cfg {
