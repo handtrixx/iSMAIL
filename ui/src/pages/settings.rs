@@ -44,11 +44,7 @@ pub fn SettingsPage() -> impl IntoView {
         });
     };
     let toggle_theme = move |_| {
-        let next = if a.theme.get() == "light" {
-            "dark"
-        } else {
-            "light"
-        };
+        let next = next_theme(&a.theme.get());
         a.theme.set(next.to_string());
         apply_theme(next);
     };
@@ -136,7 +132,15 @@ pub fn SettingsPage() -> impl IntoView {
                     </div>
                     <div class="card-body d-flex align-items-center gap-3">
                         <span class="text-muted">"theme (saved in this browser):"</span>
-                        <span class="badge bg-blue-lt">{move || a.theme.get()}</span>
+                        <span class="badge bg-primary-lt">{move || {
+                            let t = a.theme.get();
+                            let e = effective_theme(&t);
+                            if e == t {
+                                t
+                            } else {
+                                format!("{t} ({e})")
+                            }
+                        }}</span>
                         <button class="btn btn-sm btn-ghost-secondary" on:click=toggle_theme>"switch theme"</button>
                     </div>
                 </div>

@@ -72,13 +72,21 @@ cargo build --release        # only now does the binary see the new UI</code></p
 
   <h2>Dashboard theme: vendored CSS, no Node</h2>
   <p>The UI is styled with <b>Tabler 1.8.1</b> (MIT), vendored prebuilt at
-  <code>static/vendor/tabler.min.css</code> (+ <code>LICENSE.tabler</code>) and embedded via
-  <code>include_bytes!</code> — served at <code>/tabler.min.css</code>, linked from
-  <code>static/loader.html</code>, dark mode forced with <code>data-bs-theme="dark"</code>.
+  <code>static/vendor/tabler.min.css</code> plus the palette add-on
+  <code>static/vendor/tabler-themes.min.css</code> (+ <code>LICENSE.tabler</code>) and embedded via
+  <code>include_bytes!</code> — served at <code>/tabler.min.css</code> and
+  <code>/tabler-themes.min.css</code>, linked from <code>static/loader.html</code>.
+  The theme settings live as <code>data-bs-*</code> attributes on <code>&lt;html&gt;</code>:
+  <code>theme-base="mist"</code>, <code>theme-primary="teal"</code>,
+  <code>theme-radius="1.5"</code>, <code>layout="fluid"</code>; the color mode defaults to
+  <b>auto</b> — 1.8.1 core has no <code>prefers-color-scheme</code> block, so the loader script
+  resolves it to an explicit <code>data-bs-theme="dark|light"</code> before the wasm boots.
   No Tabler/Bootstrap JavaScript is loaded; all interactivity is Leptos. Updating the pin is a
   curl plus a version-comment touch:</p>
   <pre><code>curl -sL -o static/vendor/tabler.min.css \
-  "https://cdn.jsdelivr.net/npm/@tabler/core@1.8.1/dist/css/tabler.min.css"</code></pre>
+  "https://cdn.jsdelivr.net/npm/@tabler/core@1.8.1/dist/css/tabler.min.css"
+curl -sL -o static/vendor/tabler-themes.min.css \
+  "https://cdn.jsdelivr.net/npm/@tabler/core@1.8.1/dist/css/tabler-themes.min.css"</code></pre>
 
   <h2>Dev server</h2>
   <pre><code>./run dev            # does exactly the below, after building the wasm when needed

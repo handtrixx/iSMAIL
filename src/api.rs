@@ -299,6 +299,7 @@ mod assets {
     pub const APP_JS: &str = include_str!("../wasm/ismail_ui.js");
     pub const APP_WASM: &[u8] = include_bytes!("../wasm/ismail_ui_bg.wasm");
     pub const TABLER_CSS: &[u8] = include_bytes!("../static/vendor/tabler.min.css");
+    pub const TABLER_THEMES_CSS: &[u8] = include_bytes!("../static/vendor/tabler-themes.min.css");
 }
 
 fn serve_static(stream: &mut TcpStream, path: &str) -> std::io::Result<()> {
@@ -326,6 +327,14 @@ fn serve_static(stream: &mut TcpStream, path: &str) -> std::io::Result<()> {
                 "200 OK",
                 "text/css; charset=utf-8",
                 assets::TABLER_CSS,
+            )
+        }
+        "/tabler-themes.min.css" => {
+            return respond_bytes(
+                stream,
+                "200 OK",
+                "text/css; charset=utf-8",
+                assets::TABLER_THEMES_CSS,
             )
         }
         _ => {}
@@ -382,7 +391,11 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
     if method == "GET"
         && matches!(
             path.as_str(),
-            "/" | "/index.html" | "/app.js" | "/app.wasm" | "/tabler.min.css"
+            "/" | "/index.html"
+                | "/app.js"
+                | "/app.wasm"
+                | "/tabler.min.css"
+                | "/tabler-themes.min.css"
         )
     {
         return serve_static(&mut stream, &path);
@@ -1009,6 +1022,21 @@ mod tests {
             let (ctype, clen) = head_of(&addr, "/tabler.min.css");
             assert!(ctype.starts_with("text/css"), "tabler css content-type");
             assert!(clen > 500_000, "tabler.min.css embedded ({clen} bytes)");
+            // the tabler-themes add-on carries the switchable palettes (teal
+            // primary, mist base, radius scale) the loader's data-bs-* attrs use
+            let (ctype, clen) = head_of(&addr, "/tabler-themes.min.css");
+            assert!(
+                ctype.starts_with("text/css"),
+                "tabler-themes css content-type"
+            );
+            assert!(
+                clen > 4_000,
+                "tabler-themes.min.css embedded ({clen} bytes)"
+            );
+            assert!(
+                body.contains("/tabler-themes.min.css"),
+                "loader links the themes stylesheet"
+            );
         }
         #[cfg(not(feature = "ui"))]
         assert_eq!(code, 404, "no UI in --no-default-features build");

@@ -1,17 +1,30 @@
 <!DOCTYPE html>
-<html lang="en" data-bs-theme="dark">
+<html lang="en" data-bs-theme-base="mist" data-bs-theme-primary="teal"
+      data-bs-theme-radius="1.5" data-bs-layout="fluid">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>iSMAIL - operations</title>
 <!-- Dashboard theme: Tabler 1.8.1 (MIT), vendored at static/vendor/tabler.min.css
-     and served from the binary at /tabler.min.css. Dark mode is forced with
-     data-bs-theme on the html element (no Tabler JS is loaded - all
-     interactivity is the Leptos app below). License: static/vendor/LICENSE.tabler. -->
+     plus the tabler-themes add-on (static/vendor/tabler-themes.min.css, served
+     at /tabler-themes.min.css) which supplies the switchable palettes. The
+     theme settings (Niklas 2026-12-04) are the data-bs-* attributes on <html>:
+     base=mist, primary=teal, radius=1.5, layout=fluid; navbar-theme, navbar-
+     style, offcanvas-style and font stay at Tabler's documented defaults (no
+     attribute = default). Color mode is auto (light/dark follow the system) -
+     1.8.1's core CSS has no prefers-color-scheme block, so the script below
+     resolves auto to an explicit data-bs-theme. No Tabler JS is loaded - all
+     interactivity is the Leptos app below. License: static/vendor/LICENSE.tabler. -->
 <link rel="stylesheet" href="/tabler.min.css">
-<!-- honor the theme saved by the UI (Settings / topbar toggle) before the
-     wasm app boots, so switching away from dark has no flash of dark -->
-<script>try{if(localStorage.getItem('ismail-theme')==='light')document.documentElement.setAttribute('data-bs-theme','light');}catch(e){}</script>
+<link rel="stylesheet" href="/tabler-themes.min.css">
+<!-- resolve the color mode before the wasm app boots (no flash): auto (default)
+     follows the system, an explicit choice saved by the UI (Settings / topbar
+     toggle) wins; a system switch while on auto re-applies live -->
+<script>(function(){try{var mq=matchMedia('(prefers-color-scheme: dark)');
+function apply(){var t=localStorage.getItem('ismail-theme')||'auto';
+if(t==='auto')t=mq.matches?'dark':'light';
+document.documentElement.setAttribute('data-bs-theme',t);}
+apply();try{mq.addEventListener('change',apply);}catch(e){}}catch(e){}})();</script>
 <style>
 :root{--mono:ui-monospace,Menlo,Consolas,monospace}
 pre.log{background:var(--tblr-bg-surface-secondary);border:1px solid var(--tblr-border-color);

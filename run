@@ -306,6 +306,11 @@ cmd_smoke() {
         check "tabler.min.css content-type" "text/css; charset=utf-8" "$ct2"
         [ "$(wc -c < "$dir/tabler.min.css")" -gt 500000 ] || die "  FAIL vendored Tabler CSS suspiciously small"
         say "  ok   tabler.min.css embedded ($(wc -c < "$dir/tabler.min.css") bytes)"
+        local ct3; ct3="$(curl -s -o "$dir/tabler-themes.min.css" -w '%{content_type}' "$base/tabler-themes.min.css")"
+        check "tabler-themes.min.css content-type" "text/css; charset=utf-8" "$ct3"
+        [ "$(wc -c < "$dir/tabler-themes.min.css")" -gt 4000 ] || die "  FAIL vendored tabler-themes CSS suspiciously small"
+        body "$base/" | grep -q '/tabler-themes.min.css' || die "  FAIL loader does not link tabler-themes.min.css"
+        say "  ok   tabler-themes.min.css embedded ($(wc -c < "$dir/tabler-themes.min.css") bytes)"
     fi
     stop
 

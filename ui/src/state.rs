@@ -196,18 +196,45 @@ pub fn st_badge(r: &Run) -> &'static str {
 }
 
 // ---------- theme (Tabler data-bs-theme, persisted in localStorage) ----------
+// Modes: "auto" (default - light/dark follow the system), "dark", "light".
+// The vendored Tabler 1.8.1 core CSS only reacts to an explicit light/dark
+// (it has no prefers-color-scheme block), so "auto" is resolved to the
+// effective mode via matchMedia - the loader.html pre-boot script does the
+// same before wasm comes up, and re-applies on system switches while on auto.
 
 pub fn saved_theme() -> String {
     web_sys::window()
         .and_then(|w| w.local_storage().ok().flatten())
         .and_then(|ls| ls.get_item("ismail-theme").ok().flatten())
-        .unwrap_or_else(|| "dark".into())
+        .unwrap_or_else(|| "auto".into())
+}
+
+/// what the data-bs-theme attribute actually holds for a saved mode
+pub fn effective_theme(t: &str) -> String {
+    if t == "auto" {
+        let dark = web_sys::window()
+            .and_then(|w| w.match_media("(prefers-color-scheme: dark)").ok().flatten())
+            .map(|mq| mq.matches())
+            .unwrap_or(false);
+        (if dark { "dark" } else { "light" }).into()
+    } else {
+        t.to_string()
+    }
+}
+
+/// the topbar/settings toggle cycles auto -> dark -> light -> auto
+pub fn next_theme(t: &str) -> &'static str {
+    match t {
+        "auto" => "dark",
+        "dark" => "light",
+        _ => "auto",
+    }
 }
 
 pub fn apply_theme(t: &str) {
     if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
         if let Some(root) = doc.document_element() {
-            let _ = root.set_attribute("data-bs-theme", t);
+            let _ = root.set_attribute("data-bs-theme", &effective_theme(t));
         }
     }
     if let Some(ls) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {

@@ -94,7 +94,7 @@ fn Sidebar() -> impl IntoView {
                 <div class="d-flex align-items-center mb-2">
                     <h1 class="navbar-brand navbar-brand-autodark mb-0">
                         <a href="#/"><span class="h2 mb-0">"iSMAIL"</span></a>
-                        <span class="badge bg-blue-lt ms-2 align-middle">{move || ver.get()}</span>
+                        <span class="badge bg-primary-lt ms-2 align-middle">{move || ver.get()}</span>
                     </h1>
                 </div>
                 <div class="navbar-collapse collapse" class:show=move || a.nav_open.get()>
@@ -133,11 +133,7 @@ fn Topbar() -> impl IntoView {
         });
     };
     let toggle_theme = move |_| {
-        let next = if a.theme.get() == "light" {
-            "dark"
-        } else {
-            "light"
-        };
+        let next = next_theme(&a.theme.get());
         a.theme.set(next.to_string());
         apply_theme(next);
     };
@@ -158,10 +154,14 @@ fn Topbar() -> impl IntoView {
                 <div class="navbar-nav flex-row order-md-last ms-auto align-items-center gap-2">
                     <button
                         class="btn btn-sm btn-ghost-secondary"
-                        title="switch light/dark"
+                        title="cycle color mode: auto -> dark -> light"
                         on:click=toggle_theme
                     >
-                        {move || if a.theme.get() == "light" { "🌙 dark" } else { "☀ light" }}
+                        {move || match a.theme.get().as_str() {
+                            "dark" => "\u{1F319} dark",
+                            "light" => "\u{2600} light",
+                            _ => "\u{1F317} auto",
+                        }}
                     </button>
                     {move || if a.open_on.get() {
                         Either::Left(view! { <span class="text-muted">"open - no login"</span> })
