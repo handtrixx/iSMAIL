@@ -6,7 +6,7 @@
 use super::*;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 const MSG: &str = "From: a@x\r\nSubject: t\r\n\r\nhello\r\n";
@@ -16,6 +16,7 @@ fn handle_conn(
     appended: Arc<AtomicUsize>,
     fail: Option<&str>,
     idle_push: Option<&str>,
+    need_id: Option<&AtomicBool>,
 ) -> std::io::Result<()> {
     let mut reader = BufReader::new(sock.try_clone()?);
     let mut w = sock;
@@ -41,8 +42,21 @@ fn handle_conn(
         if up.trim() == "DONE" {
             w.write_all(format!("{} OK IDLE terminated\r\n", idle_tag).as_bytes())?;
         } else if up.contains("LOGIN") {
+            // GMX-style "Unsafe Login" gate: NO until this client (shared flag)
+            // has sent an RFC 2971 ID command
+            if let Some(g) = need_id {
+                if !g.load(Ordering::SeqCst) {
+                    w.write_all(format!("{tag} NO Unsafe Login\r\n").as_bytes())?;
+                    continue;
+                }
+            }
             is_dst = up.contains("DST");
             w.write_all(format!("{tag} OK LOGIN ok\r\n").as_bytes())?;
+        } else if up.contains(" ID ") {
+            if let Some(g) = need_id {
+                g.store(true, Ordering::SeqCst);
+            }
+            w.write_all(format!("{tag} OK ID done\r\n").as_bytes())?;
         } else if up.contains("IDLE") {
             idle_tag = tag.clone();
             w.write_all(b"+ idling\r\n")?;
@@ -124,7 +138,7 @@ fn spawn_mock_with(fail: Option<&'static str>) -> (u16, Arc<AtomicUsize>) {
                 let a2 = a.clone();
                 let f = if i == 0 { fail } else { None };
                 std::thread::spawn(move || {
-                    let _ = handle_conn(s, a2, f, None);
+                    let _ = handle_conn(s, a2, f, None, None);
                 });
             }
         }
@@ -145,7 +159,7 @@ fn spawn_mock_idle(pushes: &'static [&'static str]) -> (u16, Arc<AtomicUsize>) {
                 let a2 = a.clone();
                 let p = pushes.get(i as usize).copied();
                 std::thread::spawn(move || {
-                    let _ = handle_conn(s, a2, None, p);
+                    let _ = handle_conn(s, a2, None, p, None);
                 });
             }
         }
@@ -176,6 +190,41 @@ fn cfg(port: u16) -> Config {
         f1f2: vec![],
         regextrans2: vec![],
     }
+}
+
+/// GMX-style "Unsafe Login" gate (seen live 2026-12-01): LOGIN answers NO
+/// until the client has sent an RFC 2971 ID. The client must NOT send ID by
+/// default (upstream imapsync 2.326 never does - verified against the live
+/// container) but retry once leading with ID, then complete the sync.
+#[test]
+fn unsafe_login_retry_leads_with_id_then_syncs() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let appended = Arc::new(AtomicUsize::new(0));
+    let got_id = Arc::new(AtomicBool::new(false));
+    let a = appended.clone();
+    let g = got_id.clone();
+    std::thread::spawn(move || {
+        for i in 0..3u8 {
+            if let Ok((s, _)) = l.accept() {
+                let a2 = a.clone();
+                // the first two connections play the source (rejected, then
+                // accepted once ID arrived); the third is the destination
+                let gate = if i < 2 { Some(g.clone()) } else { None };
+                std::thread::spawn(move || {
+                    let _ = handle_conn(s, a2, None, None, gate.as_deref());
+                });
+            }
+        }
+    });
+    let mut out = String::new();
+    let s = run(&cfg(port), &mut out).expect("sync survives the Unsafe Login gate");
+    assert!(
+        got_id.load(Ordering::SeqCst),
+        "client retried with ID: {out}"
+    );
+    assert_eq!(s.transferred, 2, "two copies: {out}");
+    assert_eq!(appended.load(Ordering::SeqCst), 2);
 }
 
 #[test]

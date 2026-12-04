@@ -210,6 +210,33 @@ fn try_connect(
     token: Option<&str>,
     tls: bool,
 ) -> std::io::Result<Imap> {
+    match establish(host, port, user, pw, token, tls, false) {
+        Ok(c) => Ok(c),
+        Err(e) => {
+            // GMX/1&1 gate (seen live 2026-12-01): "NO Unsafe Login" unless the
+            // client sent RFC 2971 ID. The live imapsync 2.326 binary never
+            // sends ID, so default = never (full parity). Retry once with ID
+            // using the imapsync identity (2026-12-04: GMX returns a bogus
+            // "authentication failed" for unknown ID names - name "iSMAIL"
+            // was rejected, "imapsync" accepted).
+            if e.to_string().contains("Unsafe Login") {
+                establish(host, port, user, pw, token, tls, true)
+            } else {
+                Err(e)
+            }
+        }
+    }
+}
+
+fn establish(
+    host: &str,
+    port: u16,
+    user: &str,
+    pw: &str,
+    token: Option<&str>,
+    tls: bool,
+    with_id: bool,
+) -> std::io::Result<Imap> {
     let (mut c, _greeting) = Imap::connect(host, port, tls)?;
     c.capability()?;
     if tls && port != 993 {
@@ -221,7 +248,9 @@ fn try_connect(
             )));
         }
     }
-    c.send_id(); // GMX insists on RFC 2971 ID before LOGIN ("Unsafe Login" otherwise)
+    if with_id {
+        c.send_id();
+    }
     match token {
         Some(tok) => c.authenticate_xoauth2(user, tok)?,
         None => c.login(user, pw)?,

@@ -195,9 +195,14 @@ impl Imap {
 
     /// RFC 2971 client identification. GMX/1&1 answer "NO Unsafe Login" to
     /// LOGIN for clients that never send ID; servers without the capability
-    /// reply BAD, which must be ignored.
+    /// reply BAD, which must be ignored. Only sent as a retry (see try_connect
+    /// in sync.rs): upstream imapsync 2.326 never sends ID at all, and GMX
+    /// answers a bogus "authentication failed" to sessions whose ID name it
+    /// does not know (observed 2026-12-04: name "iSMAIL" blocked on
+    /// pooh85@gmx.de while "imapsync" and no-ID both log in). We identify as
+    /// imapsync - we ARE an imapsync-compatible client (same CLI contract).
     pub fn send_id(&mut self) {
-        let _ = self.command(r#"ID ("name" "iSMAIL" "version" "0.2.0")"#);
+        let _ = self.command(r#"ID ("name" "imapsync" "version" "2.326")"#);
     }
 
     pub fn login(&mut self, user: &str, pass: &str) -> std::io::Result<()> {
