@@ -42,11 +42,13 @@ fn handle_conn(
         if up.trim() == "DONE" {
             w.write_all(format!("{} OK IDLE terminated\r\n", idle_tag).as_bytes())?;
         } else if up.contains("LOGIN") {
-            // GMX-style "Unsafe Login" gate: NO until this client (shared flag)
-            // has sent an RFC 2971 ID command
+            // GMX-style gates (seen live): LOGIN NO until an RFC 2971 ID has
+            // been seen - 2026-12-01 said "NO Unsafe Login", 2026-12-04 said
+            // "NO authentication failed" (bogus) for rustls sessions without
+            // a known ID name. The client must retry once leading with ID.
             if let Some(g) = need_id {
                 if !g.load(Ordering::SeqCst) {
-                    w.write_all(format!("{tag} NO Unsafe Login\r\n").as_bytes())?;
+                    w.write_all(format!("{tag} NO authentication failed\r\n").as_bytes())?;
                     continue;
                 }
             }
@@ -192,12 +194,12 @@ fn cfg(port: u16) -> Config {
     }
 }
 
-/// GMX-style "Unsafe Login" gate (seen live 2026-12-01): LOGIN answers NO
-/// until the client has sent an RFC 2971 ID. The client must NOT send ID by
-/// default (upstream imapsync 2.326 never does - verified against the live
-/// container) but retry once leading with ID, then complete the sync.
+/// GMX gate replay (both observed NO texts trigger the same retry path):
+/// the client must NOT send ID by default (upstream imapsync 2.326 never
+/// does - verified against the live container) but retry once leading with
+/// ID, then complete the sync.
 #[test]
-fn unsafe_login_retry_leads_with_id_then_syncs() {
+fn gmx_auth_gate_retry_leads_with_id_then_syncs() {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     let appended = Arc::new(AtomicUsize::new(0));

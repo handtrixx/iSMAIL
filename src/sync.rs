@@ -213,13 +213,15 @@ fn try_connect(
     match establish(host, port, user, pw, token, tls, false) {
         Ok(c) => Ok(c),
         Err(e) => {
-            // GMX/1&1 gate (seen live 2026-12-01): "NO Unsafe Login" unless the
-            // client sent RFC 2971 ID. The live imapsync 2.326 binary never
-            // sends ID, so default = never (full parity). Retry once with ID
-            // using the imapsync identity (2026-12-04: GMX returns a bogus
-            // "authentication failed" for unknown ID names - name "iSMAIL"
-            // was rejected, "imapsync" accepted).
-            if e.to_string().contains("Unsafe Login") {
+            // Retry once leading with RFC 2971 ID (name "imapsync" - we are
+            // an imapsync-compatible client; GMX answers a bogus "authentication
+            // failed" to rustls sessions that carry no ID or an unknown ID name,
+            // seen live on pooh85@gmx.de 2026-12-04, while the OpenSSL-based
+            // imapsync logs in fine; and GMX's 2026-12-01-era gate needed any
+            // ID at all: "NO Unsafe Login"). Upstream imapsync 2.326 never
+            // sends ID, so the no-ID first attempt keeps full parity; servers
+            // that do not know ID reply BAD and it is ignored.
+            if e.to_string().contains("LOGIN failed") || e.to_string().contains("XOAUTH2") {
                 establish(host, port, user, pw, token, tls, true)
             } else {
                 Err(e)
