@@ -209,10 +209,13 @@ impl Imap {
         let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
         let r = self.command(&format!("LOGIN \"{}\" \"{}\"", esc(user), esc(pass)))?;
         if r.status != "OK" {
-            return Err(std::io::Error::other(format!(
-                "LOGIN failed: {} {}",
-                r.status, r.status_text
-            )));
+            // PermissionDenied marks a server-side authentication rejection:
+            // sync::connect maps it to imapsync's EXIT_AUTHENTICATION_FAILURE_USERn
+            // and must NOT retry it (imapsync logs in once and gives up).
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!("LOGIN failed: {} {}", r.status, r.status_text),
+            ));
         }
         Ok(())
     }
@@ -227,7 +230,10 @@ impl Imap {
         self.stream.flush()?;
         let r = self.collect(tag)?;
         if r.status != "OK" {
-            return Err(std::io::Error::other("AUTHENTICATE XOAUTH2 failed"));
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "AUTHENTICATE XOAUTH2 failed",
+            ));
         }
         Ok(())
     }

@@ -36,7 +36,7 @@
 
   <h2>What you get</h2>
   <div class="grid">
-    <div class="card"><b>1:1 CLI &amp; log compatibility</b><span>325 accepted option spellings extracted from the live imapsync 2.326 option spec; identical exit codes (0 / 1 / 64 / 101); imapsync-style transcripts with the same statistics keys, so existing log consumers keep working.</span></div>
+    <div class="card"><b>1:1 CLI &amp; log compatibility</b><span>325 accepted option spellings extracted from the live imapsync 2.326 option spec; identical exit codes (0 / 1 / 64 / 101 / 102 / 161 / 162); imapsync-style transcripts with the same statistics keys, so existing log consumers keep working.</span></div>
     <div class="card"><b>Web API</b><span>Every CLI option and operation reachable over HTTP: start a dry-run or sync, follow its transcript live, manage schedules. <a href="api.html">Reference</a>.</span></div>
     <div class="card"><b>Web UI &amp; scheduler</b><span>Ad-hoc runs and scheduled operations — the production shell loop replaced by something you can watch, pause and audit. <a href="ui.html">Walkthrough</a>.</span></div>
     <div class="card"><b>Push, not polling</b><span><code>--idle1</code> rides IMAP IDLE (RFC 2177): the source server pushes EXISTS the moment mail lands and the next sync starts ~1 s later — with renew, reconnect and backoff. Schedules become the safety net. imapsync never had this.</span></div>
@@ -62,7 +62,7 @@ ismail --host1 imap.gmail.com --user1 you@gmail.com --password1 'app-pass' \
     headerless-message counts and folder mappings matching exactly.</li>
     <li>Real (non-dry) parity: live test accounts, <b>12/12 messages transferred</b>, destination
     Message-ID sets identical, rerun transfers 0 (idempotent).</li>
-    <li>Exit codes <b>0 / 1 / 64 / 101</b> verified against the production binary, not guessed.</li>
+    <li>Exit codes <b>0 / 1 / 64 / 101 / 102 / 161 / 162</b> verified against the production binary, not guessed.</li>
   </ul>
 
   <h2>Bugs the original still ships — fixed here</h2>

@@ -419,6 +419,121 @@ fn list_no_is_a_hard_error() {
     );
 }
 
+/// Exit-code parity, verified live against the production 2.326 container on
+/// handtrixxx.com 2026-12-04: a rejected host1 LOGIN exits 161
+/// (EXIT_AUTHENTICATION_FAILURE_USER1) and prints imapsync's error dump.
+/// The retry policy is part of the contract: at most one plain LOGIN plus one
+/// ID-lead LOGIN. The old loop retried every failure 3x, i.e. 6 failed LOGINs
+/// per round - which is exactly what makes GMX anti-bot state worse.
+#[test]
+fn host1_login_rejection_exits_161_without_a_retry_storm() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let logins = Arc::new(AtomicUsize::new(0));
+    let cnt = logins.clone();
+    std::thread::spawn(move || {
+        for _ in 0..4u8 {
+            if let Ok((s, _)) = l.accept() {
+                let c = cnt.clone();
+                std::thread::spawn(move || {
+                    let mut reader = BufReader::new(s.try_clone().unwrap());
+                    let mut w = s;
+                    w.write_all(b"* OK IMAP4rev1 mock\r\n").unwrap();
+                    loop {
+                        let mut line = String::new();
+                        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                            return;
+                        }
+                        let tag = line.split_whitespace().next().unwrap_or("a").to_string();
+                        let up = line.to_uppercase();
+                        if up.contains("LOGIN") {
+                            c.fetch_add(1, Ordering::SeqCst);
+                            let _ = w.write_all(
+                                format!("{tag} NO authentication failed\r\n").as_bytes(),
+                            );
+                        } else if up.contains("CAPABILITY") {
+                            w.write_all(b"* CAPABILITY IMAP4rev1 ID\r\n").unwrap();
+                            w.write_all(format!("{tag} OK\r\n").as_bytes()).unwrap();
+                        } else {
+                            w.write_all(format!("{tag} OK\r\n").as_bytes()).unwrap();
+                        }
+                    }
+                });
+            }
+        }
+    });
+    let mut out = String::new();
+    let e = run(&cfg(port), &mut out).unwrap_err();
+    assert_eq!(e.code, 161, "imapsync EXIT_AUTHENTICATION_FAILURE_USER1");
+    assert_eq!(e.name, "EXIT_AUTHENTICATION_FAILURE_USER1");
+    assert_eq!(e.err_type, "ERR_AUTHENTICATION_FAILURE_USER1");
+    assert!(
+        e.err_line
+            .starts_with("Host1 failure: Error login on [127.0.0.1]"),
+        "{e:?}"
+    );
+    assert_eq!(e.check_user.as_deref(), Some("u"));
+    assert_eq!(
+        logins.load(Ordering::SeqCst),
+        2,
+        "one LOGIN without ID, one with ID, then give up"
+    );
+}
+
+#[test]
+fn host2_login_rejection_exits_162() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let appended = Arc::new(AtomicUsize::new(0));
+    let a = appended.clone();
+    std::thread::spawn(move || {
+        for i in 0..3u8 {
+            if let Ok((s, _)) = l.accept() {
+                let a2 = a.clone();
+                std::thread::spawn(move || {
+                    // connection 0 plays the source, the rest reject LOGIN
+                    let f = if i == 0 { None } else { Some("LOGIN") };
+                    let _ = handle_conn(s, a2, f, None, None);
+                });
+            }
+        }
+    });
+    let mut out = String::new();
+    let e = run(&cfg(port), &mut out).unwrap_err();
+    assert_eq!(
+        e.code, 162,
+        "imapsync EXIT_AUTHENTICATION_FAILURE_USER2: {e}"
+    );
+    assert_eq!(e.err_type, "ERR_AUTHENTICATION_FAILURE_USER2");
+    assert!(
+        e.err_line.contains("Host2 failure: Error login on"),
+        "{e:?}"
+    );
+    assert_eq!(
+        appended.load(Ordering::SeqCst),
+        0,
+        "a rejected destination must copy nothing"
+    );
+}
+
+#[test]
+fn refused_host1_exits_101_connection_failure_host1() {
+    // port 1 is reserved: nothing listens, the connect is refused (same shape
+    // the CI smoke drives). imapsync 2.326 class line 861: 101.
+    let mut c = cfg(1);
+    c.p1 = 1;
+    let mut out = String::new();
+    let e = run(&c, &mut out).unwrap_err();
+    assert_eq!(e.code, 101, "imapsync EXIT_CONNECTION_FAILURE_HOST1");
+    assert_eq!(e.name, "EXIT_CONNECTION_FAILURE_HOST1");
+    assert_eq!(e.err_type, "ERR_CONNECTION_FAILURE_HOST1");
+    assert!(
+        e.err_line.contains("can not open imap connection on host1"),
+        "{e:?}"
+    );
+    assert!(e.check_user.is_none(), "not a credentials problem");
+}
+
 #[test]
 fn delete1_store_refusal_is_a_hard_error() {
     // the transcript must never claim a source deletion that the server refused

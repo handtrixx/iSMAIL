@@ -296,19 +296,33 @@ pub fn stats(out: &mut impl Write, s: &Stats, cfg: &Config) {
     let _ = writeln!(out, "Detected 0 errors");
 }
 
-pub fn exit_line(out: &mut impl Write, code: i32) {
-    let note = match code {
-        0 => "(EX_OK: successful termination)",
-        1 => "(EX_PERM: permanent problem)",
-        64 => "(EX_USAGE: command line parameters problem)",
-        101 => "(EX_CONFIG: configuration problem)",
-        _ => "(EX_TEMP: temporary problem)",
-    };
+/// imapsync's error dump for a failed run - the "++++ Listing N errors"
+/// block and the "most frequent error" advice line, written before the exit
+/// line. Wording taken from the live 2.326 binary (probed on handtrixxx.com
+/// 2026-12-04: `Err 1/2: Host1 failure: Error login on [host] with user [u]
+/// auth [LOGIN]: ...`, `The most frequent error is
+/// ERR_AUTHENTICATION_FAILURE_USER1. Check the credentials for u.`).
+pub fn errors_dump(out: &mut impl Write, e: &crate::sync::SyncError) {
     let _ = writeln!(
         out,
-        "Exiting with return value {} {} {} PID {}",
+        "++++ Listing 1 error encountered during the sync ( avoid this listing with --noerrorsdump )."
+    );
+    let _ = writeln!(out, "Err 1/1: {}", e.err_line);
+    let _ = write!(out, "The most frequent error is {}.", e.err_type);
+    if let Some(user) = &e.check_user {
+        let _ = write!(out, " Check the credentials for {user}.");
+    }
+    let _ = writeln!(out);
+}
+
+/// The exit line with an explicit imapsync code name - a SyncError knows its
+/// own EXIT_* name (101/102/161/162 have names, 101 does not, see exit_line).
+pub fn exit_line_named(out: &mut impl Write, code: i32, name: &str) {
+    let _ = writeln!(
+        out,
+        "Exiting with return value {} ({}) {} PID {}",
         code,
-        note,
+        name,
         if code == 0 {
             "0/50 nb_errors/max_errors"
         } else {
@@ -316,6 +330,17 @@ pub fn exit_line(out: &mut impl Write, code: i32) {
         },
         std::process::id()
     );
+}
+
+pub fn exit_line(out: &mut impl Write, code: i32) {
+    let note = match code {
+        0 => "EX_OK: successful termination",
+        1 => "EX_PERM: permanent problem",
+        64 => "EX_USAGE: command line parameters problem",
+        101 => "EX_CONFIG: configuration problem",
+        _ => "EX_TEMP: temporary problem",
+    };
+    exit_line_named(out, code, note);
 }
 
 #[cfg(test)]

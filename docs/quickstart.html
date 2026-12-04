@@ -34,11 +34,18 @@ ismail --host1 imap.gmail.com --user1 you@gmail.com --password1 'app-pass' --ssl
   <table>
     <tr><th>situation</th><th>exit code</th></tr>
     <tr><td><code>--help</code> / <code>--version</code> / sync OK</td><td><b>0</b></td></tr>
-    <tr><td>sync / protocol / auth failure</td><td><b>1</b></td></tr>
+    <tr><td>sync / protocol failure</td><td><b>1</b></td></tr>
     <tr><td>unknown option</td><td><b>64</b></td></tr>
     <tr><td>missing credentials</td><td><b>101</b></td></tr>
+    <tr><td>cannot connect to host1 / host2</td><td><b>101 / 102</b></td></tr>
+    <tr><td>host1 / host2 rejects the login</td><td><b>161 / 162</b></td></tr>
   </table>
-  <p>All four verified live against the production imapsync binary.</p>
+  <p>All verified live against the production imapsync 2.326 binary (the connect and
+  login classes were re-verified against the live container on 2026-12-04). A failed
+  run also prints imapsync's error dump (<code>Err 1/1: Host1 failure: Error login
+  on …</code>, <code>The most frequent error is ERR_…</code>) before its exit line,
+  so existing monitoring that greps for <code>ERR_AUTHENTICATION_FAILURE_USER2</code>
+  keeps working.</p>
 
   <h2>One static binary, one image</h2>
   <p>Statically linked musl build, pure-Rust TLS (rustls) with embedded trust roots — no CA

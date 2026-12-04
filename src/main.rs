@@ -205,10 +205,13 @@ fn main() {
             0
         }
         Err(e) => {
-            report::exit_line(&mut out, EXIT_FAIL);
+            // imapsync parity: the error dump, the class-specific exit code
+            // (101/102 connect, 161/162 auth) and its EXIT_* name
+            report::errors_dump(&mut out, &e);
+            report::exit_line_named(&mut out, e.code, e.name);
             println!("{out}");
-            eprintln!("iSMAIL: {e}");
-            EXIT_FAIL
+            eprintln!("iSMAIL: {}", e.msg);
+            e.code
         }
     };
 

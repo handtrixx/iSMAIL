@@ -148,7 +148,8 @@ python3 scripts/osv-check.py  # supply-chain gate, see below
 
   <h2>House rules</h2>
   <ul>
-    <li><b>The CLI is the contract:</b> exit codes (0/1/64/101), transcript keys and the
+    <li><b>The CLI is the contract:</b> exit codes (0/1/64/101/102/161/162, with imapsync's
+    <code>Err n/m:</code> error dump and <code>EXIT_*</code> names), transcript keys and the
     <code>Exiting with return value N …</code> line must stay imapsync-shaped; there are tests for this.</li>
     <li><b>TLS honesty:</b> iSMAIL always verifies the server certificate hostname — unlike
     imapsync's <code>SSL_VERIFY_NONE</code>. Don't "fix" a hostname failure by weakening this.</li>

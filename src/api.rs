@@ -177,12 +177,12 @@ fn start_run(
             Ok(_) => 0,
             Err(e) => {
                 // parity with the CLI path: a failed run must end visibly -
-                // error line + imapsync exit line inside the transcript
-                // (live dry stack 2026-12-03 showed a silent exit 1 otherwise)
-                use std::fmt::Write as _;
-                let _ = writeln!(sink, "iSMAIL: {e}");
-                crate::report::exit_line(&mut sink, 1);
-                1
+                // imapsync's error dump + the class-specific exit line inside
+                // the transcript (live dry stack 2026-12-03 showed a silent
+                // exit 1 otherwise; the code is 101/102/161/162, not 1)
+                crate::report::errors_dump(&mut sink, &e);
+                crate::report::exit_line_named(&mut sink, e.code, e.name);
+                e.code
             }
         };
         {

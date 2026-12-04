@@ -175,31 +175,153 @@ pub fn selected_folders(mut list: Vec<String>, cfg: &Config) -> Vec<String> {
     list
 }
 
-/// Transient-error retries, imapsync-style: connection/TLS/IO failures are
-/// retried 3 times with growing backoff. Auth rejections (LOGIN NO) are NOT
-/// retried - they are permanent.
+/// imapsync 2.326 failure classes for the connect/login phase, with the exit
+/// codes and transcript wording verified live against the production container
+/// on handtrixxx.com 2026-12-04 (`imapsync ... --dry --nolog`):
+///   host1 LOGIN NO       -> exit 161 EXIT_AUTHENTICATION_FAILURE_USER1
+///   host2 LOGIN NO       -> exit 162 EXIT_AUTHENTICATION_FAILURE_USER2
+///   host1 refused/offline -> ERR_CONNECTION_FAILURE_HOST1 (101, source line 861)
+/// imapsync picks the exit code of the most frequent error type; iSMAIL stops at
+/// the first failure, so that failure's class decides.
+pub struct SyncError {
+    /// process exit code (imapsync EXIT_*)
+    pub code: i32,
+    /// name used in "Exiting with return value N (NAME)"
+    pub name: &'static str,
+    /// ERR_* class used in the "most frequent error" advice line
+    pub err_type: &'static str,
+    /// one-line message for stderr / the API transcript
+    pub msg: String,
+    /// imapsync "Err 1/1: Host1 failure: ..." line
+    pub err_line: String,
+    /// set for authentication failures: imapsync names the account to check
+    pub check_user: Option<String>,
+}
+
+impl std::fmt::Display for SyncError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.msg)
+    }
+}
+
+impl std::fmt::Debug for SyncError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "SyncError({} {} {}: {})",
+            self.code, self.name, self.err_type, self.msg
+        )
+    }
+}
+
+/// Any other engine failure keeps imapsync's generic permanent-failure code.
+impl From<std::io::Error> for SyncError {
+    fn from(e: std::io::Error) -> Self {
+        let msg = e.to_string();
+        SyncError {
+            code: 1,
+            name: "EX_PERM: permanent problem",
+            err_type: "ERR_UNCLASSIFIED",
+            err_line: msg.clone(),
+            msg,
+            check_user: None,
+        }
+    }
+}
+
+fn is_auth_rejection(e: &std::io::Error) -> bool {
+    e.kind() == std::io::ErrorKind::PermissionDenied
+}
+
+/// Classify a failed connect/login into the imapsync exit-code family.
+fn classify(
+    side: u8,
+    host: &str,
+    port: u16,
+    user: &str,
+    token: Option<&str>,
+    e: std::io::Error,
+) -> SyncError {
+    let msg = format!("{host}: {e}");
+    if is_auth_rejection(&e) {
+        let mech = if token.is_some() { "XOAUTH2" } else { "LOGIN" };
+        SyncError {
+            code: if side == 1 { 161 } else { 162 },
+            name: if side == 1 {
+                "EXIT_AUTHENTICATION_FAILURE_USER1"
+            } else {
+                "EXIT_AUTHENTICATION_FAILURE_USER2"
+            },
+            err_type: if side == 1 {
+                "ERR_AUTHENTICATION_FAILURE_USER1"
+            } else {
+                "ERR_AUTHENTICATION_FAILURE_USER2"
+            },
+            err_line: format!(
+                "Host{side} failure: Error login on [{host}] with user [{user}] auth [{mech}]: {e}"
+            ),
+            check_user: Some(user.to_string()),
+            msg,
+        }
+    } else {
+        SyncError {
+            code: if side == 1 { 101 } else { 102 },
+            name: if side == 1 {
+                "EXIT_CONNECTION_FAILURE_HOST1"
+            } else {
+                "EXIT_CONNECTION_FAILURE_HOST2"
+            },
+            err_type: if side == 1 {
+                "ERR_CONNECTION_FAILURE_HOST1"
+            } else {
+                "ERR_CONNECTION_FAILURE_HOST2"
+            },
+            err_line: format!(
+                "Host{side} failure: can not open imap connection on host{side} \
+                 [{host}] port [{port}] with user [{user}]: {e}"
+            ),
+            check_user: None,
+            msg,
+        }
+    }
+}
+
+/// Connection retries for transient failures only: connection/TLS/IO errors are
+/// retried 3 times with growing backoff (an iSMAIL extension for the in-app
+/// scheduler - upstream imapsync 2.326 gives up on the first failed connect).
+/// An authentication rejection is NEVER retried here: imapsync logs in once and
+/// exits EXIT_AUTHENTICATION_FAILURE_USERn, and hammering repeated failed LOGINs
+/// makes GMX/1&1 anti-bot state worse (observed live on pooh85@gmx.de).
 fn connect(
+    side: u8,
     host: &str,
     port: u16,
     user: &str,
     pw: &str,
     token: Option<&str>,
     tls: bool,
-) -> std::io::Result<Imap> {
+) -> Result<Imap, SyncError> {
     let mut last_err = None;
     for attempt in 0..3u64 {
         match try_connect(host, port, user, pw, token, tls) {
             Ok(c) => return Ok(c),
             Err(e) => {
-                let _ = e;
-                last_err = Some(std::io::Error::other(format!("{host}: {e}")));
+                let permanent = is_auth_rejection(&e);
+                last_err = Some(e);
+                if permanent {
+                    break;
+                }
                 if attempt < 2 {
-                    std::thread::sleep(std::time::Duration::from_secs(2 * (attempt + 1)));
+                    #[cfg(not(test))]
+                    let delay = std::time::Duration::from_secs(2 * (attempt + 1));
+                    #[cfg(test)]
+                    let delay = std::time::Duration::from_millis(10);
+                    std::thread::sleep(delay);
                 }
             }
         }
     }
-    Err(last_err.unwrap())
+    Err(classify(side, host, port, user, token, last_err.unwrap()))
 }
 
 fn try_connect(
@@ -213,15 +335,17 @@ fn try_connect(
     match establish(host, port, user, pw, token, tls, false) {
         Ok(c) => Ok(c),
         Err(e) => {
-            // Retry once leading with RFC 2971 ID (name "imapsync" - we are
-            // an imapsync-compatible client; GMX answers a bogus "authentication
-            // failed" to rustls sessions that carry no ID or an unknown ID name,
-            // seen live on pooh85@gmx.de 2026-12-04, while the OpenSSL-based
-            // imapsync logs in fine; and GMX's 2026-12-01-era gate needed any
-            // ID at all: "NO Unsafe Login"). Upstream imapsync 2.326 never
-            // sends ID, so the no-ID first attempt keeps full parity; servers
-            // that do not know ID reply BAD and it is ignored.
-            if e.to_string().contains("LOGIN failed") || e.to_string().contains("XOAUTH2") {
+            // One ID-lead retry (still at most one LOGIN per attempt, and
+            // connect() does not repeat this): RFC 2971 ID with name
+            // "imapsync" - we are an imapsync-compatible client. GMX answers a
+            // bogus "authentication failed" to rustls sessions that carry no ID
+            // or an unknown ID name (seen live on pooh85@gmx.de 2026-12-04,
+            // while the OpenSSL-based imapsync logs in fine), and GMX's
+            // 2026-12-01-era gate needed any ID at all: "NO Unsafe Login".
+            // Upstream imapsync 2.326 never sends ID, so the no-ID first attempt
+            // keeps full parity; servers that do not know ID reply BAD and it is
+            // ignored.
+            if is_auth_rejection(&e) {
                 establish(host, port, user, pw, token, tls, true)
             } else {
                 Err(e)
@@ -262,11 +386,15 @@ fn establish(
 
 /// Plan (dry) or execute the sync, emitting an imapsync-2.326-style transcript
 /// (spec/log-format-imapsync.md). Returns the run statistics.
-pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<crate::report::Stats> {
+pub fn run(
+    cfg: &Config,
+    out: &mut impl std::fmt::Write,
+) -> Result<crate::report::Stats, SyncError> {
     let t0 = std::time::Instant::now();
     let start_wall = crate::report::now_wall();
     crate::report::preamble(out, cfg, crate::options::contract().len());
     let mut src = connect(
+        1,
         &cfg.h1,
         cfg.p1,
         &cfg.u1,
@@ -275,6 +403,7 @@ pub fn run(cfg: &Config, out: &mut impl std::fmt::Write) -> std::io::Result<crat
         cfg.tls1,
     )?;
     let mut dst = connect(
+        2,
         &cfg.h2,
         cfg.p2,
         &cfg.u2,
@@ -468,6 +597,24 @@ fn message_id(header: &[u8]) -> Option<String> {
     Some(id.to_string())
 }
 
+/// One IDLE watch connection to the source INBOX (used by --idle1).
+fn watch(
+    cfg: &Config,
+    idle_wait: std::time::Duration,
+) -> Result<crate::imap::IdleEvent, SyncError> {
+    let mut c = connect(
+        1,
+        &cfg.h1,
+        cfg.p1,
+        &cfg.u1,
+        &cfg.pw1,
+        cfg.tok1.as_deref(),
+        cfg.tls1,
+    )?;
+    c.select("INBOX")?;
+    Ok(c.idle(idle_wait)?)
+}
+
 /// iSMAIL extension (--idle1): RFC 2177 push mode instead of time-based schedules.
 /// Sync a round, then watch the source INBOX; a server push retriggers immediately.
 /// Only the wait survives failures: a failed round retries after `backoff` (never
@@ -510,18 +657,7 @@ pub fn idle_loop(
         );
         // persistent watch: renew without consuming a round, reconnect on drops
         loop {
-            match connect(
-                &cfg.h1,
-                cfg.p1,
-                &cfg.u1,
-                &cfg.pw1,
-                cfg.tok1.as_deref(),
-                cfg.tls1,
-            )
-            .and_then(|mut c| {
-                c.select("INBOX")?;
-                c.idle(idle_wait)
-            }) {
+            match watch(cfg, idle_wait) {
                 Ok(crate::imap::IdleEvent::Exists) => {
                     let _ = writeln!(
                         out,

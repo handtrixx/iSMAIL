@@ -14,14 +14,15 @@ The numbers, all measured rather than claimed:
 
 - **325 accepted option spellings** (213 option keys incl. `!` negations and array options) —
   contract **generated from the live production imapsync 2.326 binary**, not hand-written
-- **Exit-code parity** verified against that binary: `0` OK, `1` failure, `64` unknown option, `101` missing credentials
+- **Exit-code parity** verified against that binary: `0` OK, `1` failure, `64` unknown option, `101` missing credentials,
+  `101/102` cannot connect to host1/host2, `161/162` host1/host2 rejects the login (+ imapsync's `Err n/m:` / `The most frequent error is ERR_…` dump)
 - **Any IMAP4rev1 server** with password/app-password auth: standard protocol over TLS/STARTTLS — Dovecot, Stalwart, Courier, … (XOAUTH2 login is on the roadmap; it's what Exchange/Fastmail now demand); the live verification set (Gmail, GMX, iCloud → Stalwart) just happens to be what runs here
 - **Push, not just cron**: `--idle1` holds an IMAP IDLE session (RFC 2177) on the source and
   starts a sync the second the server pushes `EXISTS` — a capability imapsync never had
 - **4/4 production mailboxes** produce identical `--dry` copy plans side by side with imapsync 2.326
 - **Real sync parity**: 12/12 messages transferred on live test accounts, destination Message-ID sets identical, rerun transfers 0
 - **4.9 MB** static musl binary in a `scratch` image (CI-measured, size-guarded at 6.5 MB): embedded TLS roots (`rustls` + `webpki-roots`) and embedded Tabler-styled UI assets, runs as uid 65534, OCI-labelled
-- **47 tests** (unit, mock-IMAP-server end-to-end incl. failure injection, HTTP API + login/OIDC), `clippy -D warnings` and a full serve/API/UI smoke test in CI
+- **51 tests** (unit, mock-IMAP-server end-to-end incl. failure injection and exit-code parity, HTTP API + login/OIDC), `clippy -D warnings` and a full serve/API/UI smoke test in CI
 
 ## Quickstart
 
@@ -151,7 +152,7 @@ via workflow dispatch. Push to Gitea `main` — it mirrors to GitHub; never forc
 overview, ad-hoc sync, runs with live transcripts, schedules, server log, settings; classic
 and OIDC login, dark/light theme), in-app
 scheduler, IDLE push mode and the session/token auth gate are complete and verified against live
-systems: 47 tests, the Stalwart-backed e2e round trip, and 4/4 production mailboxes matching
+systems: 51 tests, the Stalwart-backed e2e round trip, and 4/4 production mailboxes matching
 imapsync 2.326 on `--dry` (see the numbers above). Swapping a *production* imapsync deployment
 over is a deliberate choice: run iSMAIL beside it with `--dry` until the plans match, then cut
 over — the recommended prod shape is one `--idle1` push container plus a nightly scheduled sweep,
@@ -170,7 +171,7 @@ lives in the open:
   one small static auditable binary
 - real controls with receipts: every CI run queries OSV.dev for every crate in `Cargo.lock`
   (254 today; fail-on-hit, dated accepted-risk register — control A.8.8), pinned toolchains, image↔commit
-  OCI labels, clippy `-D warnings`, 47 tests incl. mock-server failure injection, the Stalwart
+  OCI labels, clippy `-D warnings`, 51 tests incl. mock-server failure injection, the Stalwart
   e2e round trip on schedule and a full API/UI smoke test against the built image
 - [SECURITY.md](SECURITY.md) for disclosure, and a
   [control-by-control compliance page](https://handtrixx.github.io/iSMAIL/compliance.html)
