@@ -155,7 +155,23 @@ pub fn load(path: &str) -> Vec<Schedule> {
 pub fn save(path: &str, list: &[Schedule]) -> std::io::Result<()> {
     let items: Vec<Value> = list.iter().map(|s| s.to_json()).collect();
     let tmp = format!("{path}.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(&items).unwrap())?;
+    // schedules.json holds plaintext IMAP passwords. fs::write creates the tmp
+    // file with the process umask (0644) and rename carries that mode onto the
+    // real file, silently undoing any tightened permissions (live incident
+    // 2026-12-05: only the parent directory mode protected the file). Create
+    // the tmp file as 0600 so every save keeps the secret-safe mode.
+    let _ = std::fs::remove_file(&tmp); // stale tmp from an interrupted save
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).write(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let mut f = opts.open(&tmp)?;
+    std::io::Write::write_all(
+        &mut f,
+        serde_json::to_string_pretty(&items).unwrap().as_bytes(),
+    )?;
+    std::io::Write::flush(&mut f)?;
+    drop(f);
     std::fs::rename(&tmp, path)
 }
 
@@ -225,6 +241,33 @@ mod tests {
         assert_eq!(got[0].name, "nightly");
         assert_eq!(got[0].options["dry"], true);
         assert_eq!(got[0].last_fire, 123);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_uses_secret_file_mode() {
+        // plaintext passwords in the file -> never group/world readable,
+        // even after a rename-based rewrite (tmp-file mode carries over)
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("ismail-sched-mode-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("s.json").to_str().unwrap().to_string();
+        let list = vec![Schedule {
+            id: 1,
+            name: "nightly".into(),
+            spec: "30 2 * * *".into(),
+            options: serde_json::json!({"host1": "a", "dry": true}),
+            enabled: true,
+            last_fire: 0,
+        }];
+        save(&p, &list).unwrap();
+        save(&p, &list).unwrap(); // rename over an existing file keeps the tmp mode
+        let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(
+            mode, 0o600,
+            "schedule file must not be group/world readable"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 }

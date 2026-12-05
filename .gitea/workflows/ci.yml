@@ -56,7 +56,10 @@ jobs:
           -v ismail-cargo-target:/src/target "$RUST_IMG"
           sh -c 'rustup component add rustfmt clippy && rustup target add wasm32-unknown-unknown
                   && ./run lint && ./run test'
-      - name: ui wasm build + release binary size guard (musl bytes, store-independent)
+      - name: ui wasm build + release binary size guard via ./run (musl bytes, store-independent)
+        # Same build order + size guard as the local gate (./run build-musl) - the
+        # inline copy drifted twice, so the pipeline now calls the runner. The
+        # wasm-bindgen CLI install stays CI-side (rust:slim has neither it nor curl).
         run: |
           docker run --rm -e WBG -v "$PWD:/src" -w /src \
             -v ismail-cargo-registry:/usr/local/cargo/registry \
@@ -65,17 +68,11 @@ jobs:
             apt-get update -qq >/dev/null 2>&1
             apt-get install -y -qq --no-install-recommends musl-tools curl >/dev/null 2>&1  # rust:slim has no curl
             rustup target add x86_64-unknown-linux-musl wasm32-unknown-unknown >/dev/null
-            cargo build -p ismail-ui --target wasm32-unknown-unknown --release
             grep -A1 "name = \"wasm-bindgen\"" Cargo.lock | grep -q "version = \"$WBG\"" \
               || { echo "wasm-bindgen CLI ($WBG) vs locked crate drift"; exit 1; }
             curl -sL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$WBG/wasm-bindgen-$WBG-x86_64-unknown-linux-musl.tar.gz" | tar xz
-            "./wasm-bindgen-$WBG-x86_64-unknown-linux-musl/wasm-bindgen" \
-              target/wasm32-unknown-unknown/release/ismail_ui.wasm --target web --out-dir wasm
-            cargo build --release -p ismail --target x86_64-unknown-linux-musl
-            b=$(stat -c%s target/x86_64-unknown-linux-musl/release/ismail)
-            w=$(stat -c%s target/wasm32-unknown-unknown/release/ismail_ui.wasm)
-            echo "musl release binary (with embedded wasm UI): $b bytes (wasm alone: $w)"
-            [ "$b" -lt 6500000 ] || { echo "binary over 6.5 MB (3.15 MB without UI) - check ui crate size"; exit 1; }'
+            export PATH="$PWD/wasm-bindgen-$WBG-x86_64-unknown-linux-musl:$PATH"
+            ./run build-musl'
 
   osv:
     # Dependency vulnerability check (OSV.dev - Annex A control A.8.8). Own job:
