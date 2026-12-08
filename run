@@ -302,15 +302,9 @@ cmd_smoke() {
         check "app.wasm content-type" "application/wasm" "$ct"
         [ "$(wc -c < "$dir/app.wasm")" -gt 50000 ] || die "  FAIL app.wasm suspiciously small"
         say "  ok   app.wasm embedded ($(wc -c < "$dir/app.wasm") bytes)"
-        local ct2; ct2="$(curl -s -o "$dir/tabler.min.css" -w '%{content_type}' "$base/tabler.min.css")"
-        check "tabler.min.css content-type" "text/css; charset=utf-8" "$ct2"
-        [ "$(wc -c < "$dir/tabler.min.css")" -gt 500000 ] || die "  FAIL vendored Tabler CSS suspiciously small"
-        say "  ok   tabler.min.css embedded ($(wc -c < "$dir/tabler.min.css") bytes)"
-        local ct3; ct3="$(curl -s -o "$dir/tabler-themes.min.css" -w '%{content_type}' "$base/tabler-themes.min.css")"
-        check "tabler-themes.min.css content-type" "text/css; charset=utf-8" "$ct3"
-        [ "$(wc -c < "$dir/tabler-themes.min.css")" -gt 4000 ] || die "  FAIL vendored tabler-themes CSS suspiciously small"
-        body "$base/" | grep -q '/tabler-themes.min.css' || die "  FAIL loader does not link tabler-themes.min.css"
-        say "  ok   tabler-themes.min.css embedded ($(wc -c < "$dir/tabler-themes.min.css") bytes)"
+        body "$base/" | grep -q 'IBM Plex Mono' || die "  FAIL loader does not embed the night-trawl font"
+        body "$base/" | grep -q 'data-theme' || die "  FAIL loader lacks the pre-boot theme script"
+        say "  ok   night-trawl loader embedded (font + theme script)"
     fi
     stop
 

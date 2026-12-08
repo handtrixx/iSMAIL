@@ -1,7 +1,7 @@
-//! Dashboard shell: Tabler vertical sidebar + top bar. The sidebar is a
-//! sibling of .page-wrapper inside .page (Tabler's navbar-expand-lg vertical
-//! layout); on small screens a custom CSS drawer slides it in (the loader
-//! ships that CSS - no Bootstrap JS anywhere in this project).
+//! Dashboard shell: night-trawl instrument rail + top bar. The rail is a fixed
+//!   sidebar on desktop and a slide-in drawer below lg (the loader ships that
+//!   CSS - no framework JS anywhere in this project). The top bar carries the
+//!   page title, the sonar trawling beacon and the color-mode cycle.
 
 use crate::pages;
 use crate::state::*;
@@ -10,43 +10,65 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use serde_json::Value;
 
+/// the iSMAIL mark: Ishmael's ship trawling a mail-fish (geometry shared with
+/// docs/ismail-logo.svg, bubbles dropped for legibility at 34 px)
+#[component]
+pub fn Mark() -> impl IntoView {
+    view! {
+        <svg viewBox="0 0 120 120" role="img" aria-label="iSMAIL">
+            <circle cx="60" cy="60" r="57" fill="#0e1116" stroke="#2d333b" stroke-width="2"/>
+            <line x1="58" y1="44" x2="58" y2="76" stroke="#e6edf3" stroke-width="3"/>
+            <path d="M60 44 L74 60 L60 60 Z" fill="#58a6ff"/>
+            <path d="M58 42 C 92 36, 108 66, 88 92" fill="none" stroke="#e6edf3" stroke-width="1.6" stroke-dasharray="3 2.4"/>
+            <path d="M20 76 L92 76 L85 88 L30 88 Z" fill="#f78166"/>
+            <rect x="38" y="70" width="14" height="6" fill="#f78166"/>
+            <path d="M10 91 q 8 -5 16 0 t 16 0 t 16 0 t 16 0 t 16 0 t 16 0" fill="none" stroke="#58a6ff" stroke-width="2.6" stroke-linecap="round"/>
+            <path d="M20 98 q 8 -4 16 0 t 16 0 t 16 0 t 16 0" fill="none" stroke="#58a6ff" stroke-width="2.2" stroke-linecap="round" opacity=".7"/>
+            <g transform="rotate(-8 60 108)">
+                <path d="M42 102 L33 97 L33 115 L42 113 Z" fill="#e6edf3"/>
+                <rect x="42" y="98" width="34" height="21" rx="2" fill="#e6edf3"/>
+                <path d="M43 101 L59 111.5 L75 101" fill="none" stroke="#30363d" stroke-width="2.2"/>
+                <circle cx="71" cy="108" r="1.8" fill="#161b22"/>
+            </g>
+        </svg>
+    }
+}
+
 #[component]
 pub fn Shell() -> impl IntoView {
     let a = use_context::<Api>().unwrap();
     view! {
-        <div class="page">
+        <div class="shell">
             <Sidebar/>
             {move || if a.nav_open.get() {
                 Either::Left(view! {
-                    <div class="app-backdrop" on:click=move |_| a.nav_open.set(false)></div>
+                    <div class="backdrop" on:click=move |_| a.nav_open.set(false)></div>
                 })
             } else {
                 Either::Right(view! { <div/> })
             }}
-            <div class="page-wrapper">
+            <div class="wrap">
                 <Topbar/>
-                <div class="page-body">
-                    <div class="container-xl">
-                        <Show when=move || a.page.get() == Page::Overview>
-                            <pages::overview::OverviewPage/>
-                        </Show>
-                        <Show when=move || a.page.get() == Page::Sync>
-                            <pages::sync::SyncPage/>
-                        </Show>
-                        <Show when=move || a.page.get() == Page::Runs>
-                            <pages::runs::RunsPage/>
-                        </Show>
-                        <Show when=move || a.page.get() == Page::Schedules>
-                            <pages::schedules::SchedulesPage/>
-                        </Show>
-                        <Show when=move || a.page.get() == Page::Logs>
-                            <pages::logs::LogsPage/>
-                        </Show>
-                        <Show when=move || a.page.get() == Page::Settings>
-                            <pages::settings::SettingsPage/>
-                        </Show>
-                    </div>
-                </div>
+                <main class="page">
+                    <Show when=move || a.page.get() == Page::Overview>
+                        <pages::overview::OverviewPage/>
+                    </Show>
+                    <Show when=move || a.page.get() == Page::Sync>
+                        <pages::sync::SyncPage/>
+                    </Show>
+                    <Show when=move || a.page.get() == Page::Runs>
+                        <pages::runs::RunsPage/>
+                    </Show>
+                    <Show when=move || a.page.get() == Page::Schedules>
+                        <pages::schedules::SchedulesPage/>
+                    </Show>
+                    <Show when=move || a.page.get() == Page::Logs>
+                        <pages::logs::LogsPage/>
+                    </Show>
+                    <Show when=move || a.page.get() == Page::Settings>
+                        <pages::settings::SettingsPage/>
+                    </Show>
+                </main>
             </div>
         </div>
     }
@@ -69,54 +91,42 @@ fn Sidebar() -> impl IntoView {
     let item = move |p: Page, href: &'static str, label: &'static str| {
         let a2 = a;
         view! {
-            <li class="nav-item" class:active=move || a2.page.get() == p>
-                <a
-                    class="nav-link"
-                    href=href
-                    on:click=move |_| a2.nav_open.set(false)
-                >
-                    <span class="nav-link-title">{label}</span>
-                </a>
-            </li>
+            <a
+                class="nav"
+                class:active=move || a2.page.get() == p
+                href=href
+                on:click=move |_| a2.nav_open.set(false)
+            >
+                <span>{label}</span>
+            </a>
         }
     };
-    let running_badge = move || {
-        let n = a.runs.get().iter().filter(|r| r.state != "done").count();
-        if n == 0 {
-            Either::Right(view! { <span/> })
-        } else {
-            Either::Left(view! { <span class="badge bg-yellow-lt ms-2">{n}</span> })
-        }
-    };
+    let running_count = move || a.runs.get().iter().filter(|r| r.state != "done").count();
     view! {
-        <aside class="navbar navbar-vertical navbar-expand-lg app-sidebar" class:app-open=move || a.nav_open.get()>
-            <div class="container-fluid">
-                <div class="d-flex align-items-center mb-2">
-                    <h1 class="navbar-brand navbar-brand-autodark mb-0">
-                        <a href="#/"><span class="h2 mb-0">"iSMAIL"</span></a>
-                        <span class="badge bg-primary-lt ms-2 align-middle">{move || ver.get()}</span>
-                    </h1>
-                </div>
-                <div class="navbar-collapse collapse" class:show=move || a.nav_open.get()>
-                    <ul class="navbar-nav pt-lg-3">
-                        {item(Page::Overview, "#/", "Overview")}
-                        {item(Page::Sync, "#/sync", "Ad-hoc sync")}
-                        <li class="nav-item" class:active=move || a.page.get() == Page::Runs>
-                            <a
-                                class="nav-link"
-                                href="#/runs"
-                                on:click=move |_| a.nav_open.set(false)
-                            >
-                                <span class="nav-link-title">"Runs"</span>
-                                {running_badge}
-                            </a>
-                        </li>
-                        {item(Page::Schedules, "#/schedules", "Schedules")}
-                        {item(Page::Logs, "#/logs", "Server log")}
-                        {item(Page::Settings, "#/settings", "Settings")}
-                    </ul>
-                </div>
+        <aside class="rail" class:app-open=move || a.nav_open.get()>
+            <div class="brand">
+                <Mark/>
+                <span class="name">"iSMAIL"</span>
+                <span class="ver">{move || ver.get()}</span>
             </div>
+            {item(Page::Overview, "#/", "Overview")}
+            {item(Page::Sync, "#/sync", "Ad-hoc sync")}
+            <a
+                class="nav"
+                class:active=move || a.page.get() == Page::Runs
+                href="#/runs"
+                on:click=move |_| a.nav_open.set(false)
+            >
+                <span>"Runs"</span>
+                {move || if running_count() > 0 {
+                    Either::Left(view! { <span class="count">{running_count()}</span> })
+                } else {
+                    Either::Right(view! { <span/> })
+                }}
+            </a>
+            {item(Page::Schedules, "#/schedules", "Schedules")}
+            {item(Page::Logs, "#/logs", "Server log")}
+            {item(Page::Settings, "#/settings", "Settings")}
         </aside>
     }
 }
@@ -124,6 +134,8 @@ fn Sidebar() -> impl IntoView {
 #[component]
 fn Topbar() -> impl IntoView {
     let a = use_context::<Api>().unwrap();
+    // the sonar beacon: lights while any run is out trawling (state != done)
+    let trawling = move || a.runs.get().iter().any(|r| r.state != "done");
     let do_logout = move |_| {
         spawn_local(async move {
             let _ = api_text("POST", "/api/logout", None).await;
@@ -138,40 +150,33 @@ fn Topbar() -> impl IntoView {
         apply_theme(next);
     };
     view! {
-        <header class="navbar navbar-expand-md d-print-none">
-            <div class="container-xl">
+        <header class="top">
+            <button
+                class="hamb"
+                aria-label="menu"
+                on:click=move |_| a.nav_open.set(true)
+            >"☰"</button>
+            <h2>{move || page_title(a.page.get())}</h2>
+            <div class="right">
+                <span class=move || if trawling() { "beacon on" } else { "beacon" }>
+                    <span class="dot"></span>
+                    {move || if trawling() { "trawling" } else { "" }}
+                </span>
                 <button
-                    class="btn btn-icon btn-ghost-secondary d-lg-none me-2"
-                    aria-label="menu"
-                    on:click=move |_| a.nav_open.set(true)
+                    class="small"
+                    title="cycle color mode: auto -> dark -> light"
+                    on:click=toggle_theme
                 >
-                    <span class="d-inline-block">"☰"</span>
+                    {move || a.theme.get()}
                 </button>
-                <div>
-                    <div class="page-pretitle">"iSMAIL"</div>
-                    <h2 class="page-title m-0">{move || page_title(a.page.get())}</h2>
-                </div>
-                <div class="navbar-nav flex-row order-md-last ms-auto align-items-center gap-2">
-                    <button
-                        class="btn btn-sm btn-ghost-secondary"
-                        title="cycle color mode: auto -> dark -> light"
-                        on:click=toggle_theme
-                    >
-                        {move || match a.theme.get().as_str() {
-                            "dark" => "\u{1F319} dark",
-                            "light" => "\u{2600} light",
-                            _ => "\u{1F317} auto",
-                        }}
-                    </button>
-                    {move || if a.open_on.get() {
-                        Either::Left(view! { <span class="text-muted">"open - no login"</span> })
-                    } else {
-                        Either::Right(view! {
-                            <span class="text-muted">{move || a.me.get()}</span>
-                            <button class="btn btn-ghost-secondary btn-sm" on:click=do_logout>"logout"</button>
-                        })
-                    }}
-                </div>
+                {move || if a.open_on.get() {
+                    Either::Left(view! { <span class="dim">"open - no login"</span> })
+                } else {
+                    Either::Right(view! {
+                        <span class="dim">{move || a.me.get()}</span>
+                        <button class="small" on:click=do_logout>"logout"</button>
+                    })
+                }}
             </div>
         </header>
     }

@@ -184,21 +184,20 @@ pub fn fmt_uptime(secs: u64) -> String {
     parts.join(" ")
 }
 
-/// Tabler badge background for a run's state.
-pub fn st_badge(r: &Run) -> &'static str {
+/// Status-pill class for a run's state (loader CSS: .pill + one of these).
+pub fn st_pill(r: &Run) -> &'static str {
     if r.state != "done" {
-        "bg-yellow-lt"
+        "st-run"
     } else if r.exit == Some(0) {
-        "bg-success-lt"
+        "st-done0"
     } else {
-        "bg-danger-lt"
+        "st-doneX"
     }
 }
 
-// ---------- theme (Tabler data-bs-theme, persisted in localStorage) ----------
+// ---------- theme (data-theme, persisted in localStorage) ----------
 // Modes: "auto" (default - light/dark follow the system), "dark", "light".
-// The vendored Tabler 1.8.1 core CSS only reacts to an explicit light/dark
-// (it has no prefers-color-scheme block), so "auto" is resolved to the
+// The night-trawl CSS keys off html[data-theme]; "auto" is resolved to the
 // effective mode via matchMedia - the loader.html pre-boot script does the
 // same before wasm comes up, and re-applies on system switches while on auto.
 
@@ -209,7 +208,7 @@ pub fn saved_theme() -> String {
         .unwrap_or_else(|| "auto".into())
 }
 
-/// what the data-bs-theme attribute actually holds for a saved mode
+/// what the data-theme attribute actually holds for a saved mode
 pub fn effective_theme(t: &str) -> String {
     if t == "auto" {
         let dark = web_sys::window()
@@ -234,7 +233,7 @@ pub fn next_theme(t: &str) -> &'static str {
 pub fn apply_theme(t: &str) {
     if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
         if let Some(root) = doc.document_element() {
-            let _ = root.set_attribute("data-bs-theme", &effective_theme(t));
+            let _ = root.set_attribute("data-theme", &effective_theme(t));
         }
     }
     if let Some(ls) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {

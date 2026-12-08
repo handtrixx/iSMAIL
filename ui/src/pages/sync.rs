@@ -116,107 +116,107 @@ pub fn SyncPage() -> impl IntoView {
     };
 
     view! {
-        <div class="card mb-3">
-            <div class="card-header">
-                <div>
-                    <h2 class="card-title">"Ad-hoc sync"</h2>
-                    <div class="card-subtitle">
+        <div class="panel">
+            <header>
+                <div class="t">
+                    <h3>"Ad-hoc sync"</h3>
+                    <div class="sub">
                         "same options as the CLI - the JSON body is validated against the flags.json contract"
                     </div>
                 </div>
-            </div>
-            <div class="card-body">
-                <div class="row g-4">
-                    <div class="col-md-6">
-                        <h3 class="h6 text-uppercase text-muted mb-2">"source (host1)"</h3>
-                        <div class="row g-2">
-                            <div class="col-8 mb-2">
-                                <label class="form-label">"host1"</label>
-                                <input class="form-control" node_ref=h1/>
+            </header>
+            <div class="body">
+                <div class="cols2">
+                    <div>
+                        <div class="sub" style="margin-bottom:8px">"source (host1)"</div>
+                        <div class="pair">
+                            <div class="field">
+                                <label>"host1"</label>
+                                <input node_ref=h1/>
                             </div>
-                            <div class="col-4 mb-2">
-                                <label class="form-label">"port1"</label>
-                                <input class="form-control" node_ref=p1 placeholder="993"/>
+                            <div class="field">
+                                <label>"port1"</label>
+                                <input node_ref=p1 placeholder="993"/>
                             </div>
-                            <div class="col-6 mb-2">
-                                <label class="form-label">"user1"</label>
-                                <input class="form-control" node_ref=u1/>
+                            <div class="field">
+                                <label>"user1"</label>
+                                <input node_ref=u1/>
                             </div>
-                            <div class="col-6 mb-2">
-                                <label class="form-label">"password1"</label>
-                                <input class="form-control" node_ref=w1 type="password"/>
+                            <div class="field">
+                                <label>"password1"</label>
+                                <input node_ref=w1 type="password"/>
                             </div>
                         </div>
-                        <div class="d-flex gap-3 mt-2">
-                            <label class="form-check">
-                                <input class="form-check-input" type="checkbox" checked=move || ssl1.get() on:change=move |ev| ssl1.set(event_target_checked(&ev))/>
-                                <span class="form-check-label">"ssl1"</span>
+                        <div class="row" style="margin-top:4px">
+                            <label class="chk">
+                                <input type="checkbox" checked=move || ssl1.get() on:change=move |ev| ssl1.set(event_target_checked(&ev))/>
+                                <span>"ssl1"</span>
                             </label>
-                            <label class="form-check">
-                                <input class="form-check-input" type="checkbox" on:change=move |ev| gmail1.set(event_target_checked(&ev))/>
-                                <span class="form-check-label">"gmail1"</span>
+                            <label class="chk">
+                                <input type="checkbox" on:change=move |ev| gmail1.set(event_target_checked(&ev))/>
+                                <span>"gmail1"</span>
                             </label>
                         </div>
                     </div>
-                    <div class="col-md-6">
-                        <h3 class="h6 text-uppercase text-muted mb-2">"destination (host2)"</h3>
-                        <div class="row g-2">
-                            <div class="col-8 mb-2">
-                                <label class="form-label">"host2"</label>
-                                <input class="form-control" node_ref=h2/>
+                    <div>
+                        <div class="sub" style="margin-bottom:8px">"destination (host2)"</div>
+                        <div class="pair">
+                            <div class="field">
+                                <label>"host2"</label>
+                                <input node_ref=h2/>
                             </div>
-                            <div class="col-4 mb-2">
-                                <label class="form-label">"port2"</label>
-                                <input class="form-control" node_ref=p2 placeholder="993"/>
+                            <div class="field">
+                                <label>"port2"</label>
+                                <input node_ref=p2 placeholder="993"/>
                             </div>
-                            <div class="col-6 mb-2">
-                                <label class="form-label">"user2"</label>
-                                <input class="form-control" node_ref=u2/>
+                            <div class="field">
+                                <label>"user2"</label>
+                                <input node_ref=u2/>
                             </div>
-                            <div class="col-6 mb-2">
-                                <label class="form-label">"password2"</label>
-                                <input class="form-control" node_ref=w2 type="password"/>
+                            <div class="field">
+                                <label>"password2"</label>
+                                <input node_ref=w2 type="password"/>
                             </div>
                         </div>
-                        <div class="d-flex gap-3 mt-2">
-                            <label class="form-check">
-                                <input class="form-check-input" type="checkbox" checked=move || ssl2.get() on:change=move |ev| ssl2.set(event_target_checked(&ev))/>
-                                <span class="form-check-label">"ssl2"</span>
+                        <div class="row" style="margin-top:4px">
+                            <label class="chk">
+                                <input type="checkbox" checked=move || ssl2.get() on:change=move |ev| ssl2.set(event_target_checked(&ev))/>
+                                <span>"ssl2"</span>
                             </label>
-                            <label class="form-check">
-                                <input class="form-check-input" type="checkbox" on:change=move |ev| gmail2.set(event_target_checked(&ev))/>
-                                <span class="form-check-label">"gmail2"</span>
+                            <label class="chk">
+                                <input type="checkbox" on:change=move |ev| gmail2.set(event_target_checked(&ev))/>
+                                <span>"gmail2"</span>
                             </label>
                         </div>
                     </div>
                 </div>
-                <div class="d-flex flex-wrap gap-3 mt-4">
-                    <label class="form-check">
-                        <input class="form-check-input" type="checkbox" checked=move || dry.get() on:change=move |ev| dry.set(event_target_checked(&ev))/>
-                        <span class="form-check-label">"dry"</span>
+                <div class="row mt">
+                    <label class="chk">
+                        <input type="checkbox" checked=move || dry.get() on:change=move |ev| dry.set(event_target_checked(&ev))/>
+                        <span>"dry"</span>
                     </label>
-                    <label class="form-check">
-                        <input class="form-check-input" type="checkbox" checked=move || sid.get() on:change=move |ev| sid.set(event_target_checked(&ev))/>
-                        <span class="form-check-label">"syncinternaldates"</span>
+                    <label class="chk">
+                        <input type="checkbox" checked=move || sid.get() on:change=move |ev| sid.set(event_target_checked(&ev))/>
+                        <span>"syncinternaldates"</span>
                     </label>
-                    <label class="form-check">
-                        <input class="form-check-input" type="checkbox" checked=move || nfs.get() on:change=move |ev| nfs.set(event_target_checked(&ev))/>
-                        <span class="form-check-label">"nofoldersizes"</span>
+                    <label class="chk">
+                        <input type="checkbox" checked=move || nfs.get() on:change=move |ev| nfs.set(event_target_checked(&ev))/>
+                        <span>"nofoldersizes"</span>
                     </label>
-                    <label class="form-check">
-                        <input class="form-check-input" type="checkbox" on:change=move |ev| del1.set(event_target_checked(&ev))/>
-                        <span class="form-check-label text-danger">"delete1 (dangerous)"</span>
+                    <label class="chk danger">
+                        <input type="checkbox" on:change=move |ev| del1.set(event_target_checked(&ev))/>
+                        <span>"delete1 (dangerous)"</span>
                     </label>
                 </div>
-                <label class="form-label mt-3">
+                <label style="margin-top:16px">
                     "extra options (raw JSON, merged over the form - any CLI flag, e.g. "
                     <code>"{\"exclude\":[\"m{Werbung}\"]}"</code>
                     ")"
                 </label>
-                <textarea class="form-control mono" node_ref=extra placeholder="{}"></textarea>
-                <div class="d-flex align-items-center gap-3 mt-3">
-                    <button class="btn btn-primary" on:click=start>"Start run"</button>
-                    <span class=move || if bad.get() { "text-danger" } else { "text-muted" }>{move || msg.get()}</span>
+                <textarea node_ref=extra placeholder="{}"></textarea>
+                <div class="row mt">
+                    <button class="pri" on:click=start>"Start run"</button>
+                    <span class=move || if bad.get() { "msg bad" } else { "msg" }>{move || msg.get()}</span>
                 </div>
             </div>
         </div>

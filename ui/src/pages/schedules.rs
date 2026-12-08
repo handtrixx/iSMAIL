@@ -48,22 +48,22 @@ pub fn SchedulesPage() -> impl IntoView {
     };
 
     view! {
-        <div class="card mb-3">
-            <div class="card-header">
-                <div>
-                    <h2 class="card-title">"Schedules"</h2>
-                    <div class="card-subtitle">
+        <div class="panel">
+            <header>
+                <div class="t">
+                    <h3>"Schedules"</h3>
+                    <div class="sub">
                         "cron: min hour dom mon dow, local time - evaluated in-process, no host crons"
                     </div>
                 </div>
-            </div>
-            <div class="table-responsive">
-                <table class="table card-table table-vcenter">
+            </header>
+            <div class="tbl">
+                <table>
                     <thead><tr><th>"id"</th><th>"name"</th><th>"spec"</th><th>"enabled"</th><th>"last fire"</th><th></th></tr></thead>
                     <tbody>
                         {move || if a.schedules.get().is_empty() {
                             Either::Left(view! {
-                                <tr><td colspan="6" class="text-muted">"no schedules yet - add one below"</td></tr>
+                                <tr><td colspan="6" class="empty">"no schedules yet - add one below"</td></tr>
                             })
                         } else {
                             Either::Right(view! {
@@ -95,16 +95,16 @@ pub fn SchedulesPage() -> impl IntoView {
                                                 <td>{s.name.clone()}</td>
                                                 <td><code>{s.spec.clone()}</code></td>
                                                 <td>
-                                                    <span class=format!("badge {}", if enabled { "bg-success-lt" } else { "bg-secondary-lt" })>
+                                                    <span class=move || if enabled { "pill st-on" } else { "pill st-off" }>
                                                         {if enabled { "enabled" } else { "paused" }}
                                                     </span>
                                                 </td>
                                                 <td>{if s.last_fire > 0 { fmt_ts(s.last_fire * 60) } else { "-".into() }}</td>
-                                                <td class="text-end">
-                                                    <button class="btn btn-sm btn-ghost-secondary" on:click=toggle>
+                                                <td class="end">
+                                                    <button class="small" on:click=toggle>
                                                         {if enabled { "disable" } else { "enable" }}
                                                     </button>
-                                                    <button class="btn btn-sm btn-outline-danger ms-1" on:click=del>"delete"</button>
+                                                    <button class="danger small" on:click=del>"delete"</button>
                                                 </td>
                                             </tr>
                                         }
@@ -115,26 +115,25 @@ pub fn SchedulesPage() -> impl IntoView {
                     </tbody>
                 </table>
             </div>
-            <div class="card-body">
-                <div class="row g-2">
-                    <div class="col-md-5 mb-2">
-                        <label class="form-label">"name"</label>
-                        <input class="form-control" node_ref=sname placeholder="nightly"/>
+            <div class="body">
+                <div class="pair">
+                    <div class="field">
+                        <label>"name"</label>
+                        <input node_ref=sname placeholder="nightly"/>
                     </div>
-                    <div class="col-md-4 mb-2">
-                        <label class="form-label">"cron spec"</label>
-                        <input class="form-control" node_ref=sspec placeholder="30 2 * * *"/>
+                    <div class="field">
+                        <label>"cron spec"</label>
+                        <input node_ref=sspec placeholder="30 2 * * *"/>
                     </div>
                 </div>
-                <label class="form-label mt-2">"sync options (same JSON body as the ad-hoc sync form)"</label>
+                <label>"sync options (same JSON body as the ad-hoc sync form)"</label>
                 <textarea
-                    class="form-control mono"
                     node_ref=sopts
                     placeholder="{\"host1\":\"imap.gmail.com\",\"gmail1\":true,\"user1\":\"...\",\"password1\":\"...\"}"
                 ></textarea>
-                <div class="d-flex align-items-center gap-3 mt-3">
-                    <button class="btn btn-primary" on:click=add>"Add schedule"</button>
-                    <span class=move || if bad.get() { "text-danger" } else { "text-muted" }>{move || msg.get()}</span>
+                <div class="row mt">
+                    <button class="pri" on:click=add>"Add schedule"</button>
+                    <span class=move || if bad.get() { "msg bad" } else { "msg" }>{move || msg.get()}</span>
                 </div>
             </div>
         </div>

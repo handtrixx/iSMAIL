@@ -32,25 +32,23 @@ pub fn LogsPage() -> impl IntoView {
         });
     };
     view! {
-        <div class="card mb-3">
-            <div class="card-header">
-                <div>
-                    <h2 class="card-title">"Server log"</h2>
-                    <div class="card-subtitle">
+        <div class="panel">
+            <header>
+                <div class="t">
+                    <h3>"Server log"</h3>
+                    <div class="sub">
                         "last 300 events (kept in memory, newest last) - run transcripts live under Runs"
                     </div>
                 </div>
-                <div class="card-actions ms-auto">
-                    <button class="btn btn-sm btn-ghost-secondary" on:click=refresh>"refresh"</button>
-                </div>
-            </div>
-            <div class="card-body">
+                <div class="acts"><button class="small" on:click=refresh>"refresh"</button></div>
+            </header>
+            <div class="body">
                 {move || {
                     let e = a.logs_err.get();
                     if e.is_empty() {
                         Either::Right(view! { <div/> })
                     } else {
-                        Either::Left(view! { <div class="text-danger mb-2">{e}</div> })
+                        Either::Left(view! { <div class="notice bad" style="margin-bottom:12px">{e}</div> })
                     }
                 }}
                 <pre id="event-log" class="log">{move || a.logs.get().join("\n")}</pre>

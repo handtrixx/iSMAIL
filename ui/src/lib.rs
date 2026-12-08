@@ -12,12 +12,12 @@
 //! login nor a token configured the server is open: whoami reports open:true
 //! and the app renders straight away.
 //!
-//! Layout (v0.9): a real dashboard - Tabler's vertical sidebar
-//! (navbar navbar-vertical navbar-expand-lg) with hash-based page routing
-//! (#/, #/sync, #/runs, #/schedules, #/logs, #/settings). No Tabler/Bootstrap
-//! JS is loaded; the mobile drawer and every interaction are Leptos.
-//! Styling is the vendored Tabler 1.8.1 stylesheet (static/vendor/, MIT),
-//! dark or light via data-bs-theme (user toggle, persisted).
+//! Layout (v0.9, restyled v0.10): a real dashboard - an instrument rail with
+//! hash-based page routing (#/, #/sync, #/runs, #/schedules, #/logs,
+//! #/settings). No framework JS is loaded; the mobile drawer and every
+//! interaction are Leptos. Styling is the bespoke night-trawl design system
+//! in static/loader.html (CSS + embedded IBM Plex Mono, no vendored
+//! stylesheet), dark or light via data-theme (user toggle, persisted).
 
 mod layout;
 mod login;

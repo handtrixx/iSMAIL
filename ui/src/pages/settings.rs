@@ -48,71 +48,75 @@ pub fn SettingsPage() -> impl IntoView {
         a.theme.set(next.to_string());
         apply_theme(next);
     };
+    let mode = |c: Option<&Value>, key: &str| {
+        if auth_bool(c, key) {
+            "pill st-on"
+        } else {
+            "pill st-off"
+        }
+    };
+    let mode_txt = |c: Option<&Value>, key: &str| {
+        if auth_bool(c, key) {
+            "enabled"
+        } else {
+            "off"
+        }
+    };
     view! {
-        <div class="row row-cards">
-            <div class="col-lg-6">
-                <div class="card">
-                    <div class="card-header">
-                        <h2 class="card-title">"Server"</h2>
-                        <div class="card-actions ms-auto">
-                            <button class="btn btn-sm btn-ghost-secondary" on:click=refresh>"refresh"</button>
-                        </div>
-                    </div>
-                    <div class="table-responsive">
-                        <table class="table card-table table-vcenter">
-                            <tbody>
-                                {move || cfg.get().map(|c| {
-                                    let up = c
-                                        .get("uptime")
-                                        .and_then(Value::as_u64)
-                                        .unwrap_or(0);
-                                    view! {
-                                        <tr><td class="text-muted">"version"</td><td>{sv(Some(&c), "version")}</td></tr>
-                                        <tr><td class="text-muted">"CLI contract options"</td><td>{sv(Some(&c), "contract")}</td></tr>
-                                        <tr><td class="text-muted">"listening on"</td><td><code>{sv(Some(&c), "listen")}</code></td></tr>
-                                        <tr><td class="text-muted">"schedule file"</td><td><code>{sv(Some(&c), "sched_file")}</code></td></tr>
-                                        <tr><td class="text-muted">"runs kept in memory"</td><td>{sv(Some(&c), "runs")}</td></tr>
-                                        <tr><td class="text-muted">"uptime"</td><td>{fmt_uptime(up)}</td></tr>
-                                    }
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
+        <div class="cols2">
+            <div class="panel">
+                <header>
+                    <div class="t"><h3>"Server"</h3></div>
+                    <div class="acts"><button class="small" on:click=refresh>"refresh"</button></div>
+                </header>
+                <div class="tbl">
+                    <table>
+                        <tbody>
+                            {move || cfg.get().map(|c| {
+                                let up = c
+                                    .get("uptime")
+                                    .and_then(Value::as_u64)
+                                    .unwrap_or(0);
+                                view! {
+                                    <tr><td class="dim">"version"</td><td>{sv(Some(&c), "version")}</td></tr>
+                                    <tr><td class="dim">"CLI contract options"</td><td>{sv(Some(&c), "contract")}</td></tr>
+                                    <tr><td class="dim">"listening on"</td><td><code>{sv(Some(&c), "listen")}</code></td></tr>
+                                    <tr><td class="dim">"schedule file"</td><td><code>{sv(Some(&c), "sched_file")}</code></td></tr>
+                                    <tr><td class="dim">"runs kept in memory"</td><td>{sv(Some(&c), "runs")}</td></tr>
+                                    <tr><td class="dim">"uptime"</td><td>{fmt_uptime(up)}</td></tr>
+                                }
+                            })}
+                        </tbody>
+                    </table>
                 </div>
             </div>
-            <div class="col-lg-6">
-                <div class="card">
-                    <div class="card-header">
-                        <div>
-                            <h2 class="card-title">"Authentication"</h2>
-                            <div class="card-subtitle">"modes only - secrets never leave the server"</div>
+            <div>
+                <div class="panel">
+                    <header>
+                        <div class="t">
+                            <h3>"Authentication"</h3>
+                            <div class="sub">"modes only - secrets never leave the server"</div>
                         </div>
-                    </div>
-                    <div class="card-body">
+                    </header>
+                    <div class="body">
                         {move || cfg.get().map(|c| {
                             view! {
-                                <div class="d-flex flex-column gap-2">
-                                    <div>
-                                        <span class="me-2 text-muted">"UI login (classic):"</span>
-                                        <span class=format!("badge {}", if auth_bool(Some(&c), "classic") { "bg-success-lt" } else { "bg-secondary-lt" })>
-                                            {if auth_bool(Some(&c), "classic") { "enabled" } else { "off" }}
-                                        </span>
+                                <div class="fields">
+                                    <div class="row">
+                                        <span class="dim">"UI login (classic):"</span>
+                                        <span class=mode(Some(&c), "classic")>{mode_txt(Some(&c), "classic")}</span>
                                     </div>
-                                    <div>
-                                        <span class="me-2 text-muted">"UI login (OIDC):"</span>
-                                        <span class=format!("badge {}", if auth_bool(Some(&c), "oidc") { "bg-success-lt" } else { "bg-secondary-lt" })>
-                                            {if auth_bool(Some(&c), "oidc") { "enabled" } else { "off" }}
-                                        </span>
+                                    <div class="row">
+                                        <span class="dim">"UI login (OIDC):"</span>
+                                        <span class=mode(Some(&c), "oidc")>{mode_txt(Some(&c), "oidc")}</span>
                                     </div>
-                                    <div>
-                                        <span class="me-2 text-muted">"API bearer token:"</span>
-                                        <span class=format!("badge {}", if auth_bool(Some(&c), "token") { "bg-success-lt" } else { "bg-secondary-lt" })>
-                                            {if auth_bool(Some(&c), "token") { "enabled" } else { "off" }}
-                                        </span>
+                                    <div class="row">
+                                        <span class="dim">"API bearer token:"</span>
+                                        <span class=mode(Some(&c), "token")>{mode_txt(Some(&c), "token")}</span>
                                     </div>
                                     {if auth_bool(Some(&c), "open") {
                                         leptos::either::Either::Left(view! {
-                                            <div class="alert alert-warning mb-0 mt-2">
+                                            <div class="notice warn">
                                                 "This server has no login and no API token: anyone who can reach "
                                                 <code>{sv(Some(&c), "listen")}</code>
                                                 " can start syncs. Bind to loopback, or set --authuser/--authpassfile and --apitoken."
@@ -126,22 +130,24 @@ pub fn SettingsPage() -> impl IntoView {
                         })}
                     </div>
                 </div>
-                <div class="card mt-3">
-                    <div class="card-header">
-                        <h2 class="card-title">"Appearance"</h2>
-                    </div>
-                    <div class="card-body d-flex align-items-center gap-3">
-                        <span class="text-muted">"theme (saved in this browser):"</span>
-                        <span class="badge bg-primary-lt">{move || {
-                            let t = a.theme.get();
-                            let e = effective_theme(&t);
-                            if e == t {
-                                t
-                            } else {
-                                format!("{t} ({e})")
-                            }
-                        }}</span>
-                        <button class="btn btn-sm btn-ghost-secondary" on:click=toggle_theme>"switch theme"</button>
+                <div class="panel" style="margin-top:20px">
+                    <header>
+                        <div class="t"><h3>"Appearance"</h3></div>
+                    </header>
+                    <div class="body">
+                        <div class="row">
+                            <span class="dim">"theme (saved in this browser):"</span>
+                            <span class="pill st-off">{move || {
+                                let t = a.theme.get();
+                                let e = effective_theme(&t);
+                                if e == t {
+                                    t
+                                } else {
+                                    format!("{t} ({e})")
+                                }
+                            }}</span>
+                            <button class="small" on:click=toggle_theme>"switch theme"</button>
+                        </div>
                     </div>
                 </div>
             </div>

@@ -70,23 +70,21 @@ cargo build --release        # only now does the binary see the new UI</code></p
   <p>For pure engine work (<code>src/imap.rs</code>, sync logic, CLI parsing) use
   <code>--no-default-features</code> and skip the wasm dance entirely.</p>
 
-  <h2>Dashboard theme: vendored CSS, no Node</h2>
-  <p>The UI is styled with <b>Tabler 1.8.1</b> (MIT), vendored prebuilt at
-  <code>static/vendor/tabler.min.css</code> plus the palette add-on
-  <code>static/vendor/tabler-themes.min.css</code> (+ <code>LICENSE.tabler</code>) and embedded via
-  <code>include_bytes!</code> — served at <code>/tabler.min.css</code> and
-  <code>/tabler-themes.min.css</code>, linked from <code>static/loader.html</code>.
-  The theme settings live as <code>data-bs-*</code> attributes on <code>&lt;html&gt;</code>:
-  <code>theme-base="mist"</code>, <code>theme-primary="teal"</code>,
-  <code>theme-radius="1.5"</code>, <code>layout="fluid"</code>; the color mode defaults to
-  <b>auto</b> — 1.8.1 core has no <code>prefers-color-scheme</code> block, so the loader script
-  resolves it to an explicit <code>data-bs-theme="dark|light"</code> before the wasm boots.
-  No Tabler/Bootstrap JavaScript is loaded; all interactivity is Leptos. Updating the pin is a
-  curl plus a version-comment touch:</p>
-  <pre><code>curl -sL -o static/vendor/tabler.min.css \
-  "https://cdn.jsdelivr.net/npm/@tabler/core@1.8.1/dist/css/tabler.min.css"
-curl -sL -o static/vendor/tabler-themes.min.css \
-  "https://cdn.jsdelivr.net/npm/@tabler/core@1.8.1/dist/css/tabler-themes.min.css"</code></pre>
+  <h2>Dashboard theme: the night-trawl design system</h2>
+  <p>Since v0.10 the UI is styled by a <b>bespoke CSS design system</b> that lives inside
+  <code>static/loader.html</code> (served at <code>/</code> as part of the loader page) — no
+  vendored framework stylesheet, no Node toolchain. The palette is derived from the iSMAIL mark
+  (Ishmael's ship trawling a mail-fish, <code>docs/ismail-logo.svg</code>): deep-sea panels,
+  coral reserved for action and brand, status carried by dot-pills. The typeface is
+  <b>IBM Plex Mono</b> (SIL OFL), latin-subset woff2 embedded as base64 in the loader's
+  <code>@font-face</code> rules, so the console needs no network fonts. Color mode defaults to
+  <b>auto</b>: the loader's pre-boot script resolves the saved mode
+  (<code>localStorage["ismail-theme"]</code>: auto/dark/light, cycled by the topbar and the
+  Settings page) to an explicit <code>data-theme="dark|light"</code> on <code>&lt;html&gt;</code>
+  before the wasm boots, and re-applies live on system switches while on auto. No framework
+  JavaScript is loaded; all interactivity is Leptos. Gotcha learned in v0.10: do not put
+  <code>backdrop-filter</code> on the sticky topbar — it broke compositing of the page content
+  in headless chromium (content vanished under the sticky layer).</p>
 
   <h2>Dev server</h2>
   <pre><code>./run dev            # does exactly the below, after building the wasm when needed

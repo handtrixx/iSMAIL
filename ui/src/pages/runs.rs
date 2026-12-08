@@ -14,21 +14,21 @@ pub fn RunsPage() -> impl IntoView {
         a.log_open.set(Some(id));
     };
     view! {
-        <div class="card mb-3">
-            <div class="card-header">
-                <div>
-                    <h2 class="card-title">"Runs"</h2>
-                    <div class="card-subtitle">"auto-refresh every 15 s - transcripts stream while a run is open"</div>
+        <div class="panel">
+            <header>
+                <div class="t">
+                    <h3>"Runs"</h3>
+                    <div class="sub">"auto-refresh every 15 s - transcripts stream while a run is open"</div>
                 </div>
-            </div>
-            <div class="table-responsive">
-                <table class="table card-table table-vcenter">
+            </header>
+            <div class="tbl">
+                <table>
                     <thead><tr><th>"id"</th><th>"source"</th><th>"dry"</th><th>"state"</th><th>"exit"</th><th>"started"</th><th></th></tr></thead>
                     <tbody>
                         {move || if a.runs.get().is_empty() {
                             Either::Left(view! {
                                 <tr>
-                                    <td colspan="7" class="text-muted">
+                                    <td colspan="7" class="empty">
                                         "no runs yet - "
                                         <a href="#/sync">"start one"</a>
                                     </td>
@@ -51,11 +51,11 @@ pub fn RunsPage() -> impl IntoView {
                                                 <td>{r.id}</td>
                                                 <td>{r.source.clone()}</td>
                                                 <td>{if r.dry { "yes" } else { "no" }}</td>
-                                                <td><span class=format!("badge {}", st_badge(&r))>{state}</span></td>
+                                                <td><span class=format!("pill {}", st_pill(&r))>{state}</span></td>
                                                 <td>{r.exit.map(|e| e.to_string()).unwrap_or_default()}</td>
                                                 <td>{fmt_ts(r.started as i64)}</td>
-                                                <td class="text-end">
-                                                    <button class="btn btn-sm btn-ghost-primary" on:click=move |_| open(id)>"log"</button>
+                                                <td class="end">
+                                                    <button class="small" on:click=move |_| open(id)>"log"</button>
                                                 </td>
                                             </tr>
                                         }
@@ -67,12 +67,12 @@ pub fn RunsPage() -> impl IntoView {
                 </table>
             </div>
             {move || a.log_open.get().map(|id| view! {
-                <div class="card-body">
+                <div class="body">
                     <pre id="run-transcript" class="log">{move || a.log_text.get()}</pre>
-                    <div class="text-muted mt-2">
+                    <p class="msg">
                         {format!("transcript of run {id} (auto-refresh, passwords redacted)")}
-                        <button class="btn btn-sm btn-ghost-secondary ms-2" on:click=move |_| a.log_open.set(None)>"close"</button>
-                    </div>
+                        <button class="small" style="margin-left:10px" on:click=move |_| a.log_open.set(None)>"close"</button>
+                    </p>
                 </div>
             })}
         </div>
