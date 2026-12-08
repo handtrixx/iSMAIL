@@ -235,7 +235,7 @@ fn LoginView() -> impl IntoView {
                 <h2>"sign in"</h2>
                 {move || if a.classic_on.get() {
                         Either::Left(view! {
-                            <div class="grid">
+                            <div class="stack">
                                 <input node_ref=u placeholder="username" prop:autocomplete="username"/>
                                 <input
                                     type="password"
@@ -248,7 +248,7 @@ fn LoginView() -> impl IntoView {
                                         }
                                     }
                                 />
-                                <button on:click=move |_| do_login(a, &u, &p, msg)>"login"</button>
+                                <button class="pri" on:click=move |_| do_login(a, &u, &p, msg)>"sign in"</button>
                             </div>
                         })
                     } else {
@@ -256,7 +256,7 @@ fn LoginView() -> impl IntoView {
                     }}
                 {move || if a.oidc_on.get() {
                     Either::Left(view! {
-                        <p><a href="/api/oidc/start">"sign in with the identity provider"</a></p>
+                        <p class="oidc"><a href="/api/oidc/start">"sign in with the identity provider"</a></p>
                     })
                 } else {
                     Either::Right(view! { <div/> })
@@ -294,15 +294,36 @@ fn Header() -> impl IntoView {
             });
         });
     }
+    // the sonar beacon: lights while any run is out trawling (state != done)
+    let trawling = move || a.runs.get().iter().any(|r| r.state != "done");
     view! {
         <header>
+            <svg class="mark" viewBox="0 0 120 120" role="img" aria-label="iSMAIL">
+                <circle cx="60" cy="60" r="57" fill="#0d1722" stroke="#223544" stroke-width="3"/>
+                <line x1="58" y1="44" x2="58" y2="76" stroke="#dfe9f0" stroke-width="4"/>
+                <path d="M60 44 L76 60 L60 60 Z" fill="#58a6ff"/>
+                <path d="M58 42 C 92 36, 108 66, 88 92" fill="none" stroke="#dfe9f0" stroke-width="2" stroke-dasharray="4 3"/>
+                <path d="M20 76 L92 76 L85 88 L30 88 Z" fill="#f78166"/>
+                <rect x="38" y="70" width="14" height="6" fill="#f78166"/>
+                <path d="M10 95 q 8 -5 16 0 t 16 0 t 16 0 t 16 0 t 16 0 t 16 0" fill="none" stroke="#58a6ff" stroke-width="3.4" stroke-linecap="round"/>
+                <g transform="rotate(-8 60 106)">
+                    <path d="M42 100 L33 95 L33 113 L42 111 Z" fill="#dfe9f0"/>
+                    <rect x="42" y="96" width="34" height="20" rx="2" fill="#dfe9f0"/>
+                    <path d="M43 99 L59 109 L75 99" fill="none" stroke="#101b26" stroke-width="2.6"/>
+                    <circle cx="71" cy="106" r="2" fill="#101b26"/>
+                </g>
+            </svg>
             <h1>"iSMAIL"</h1>
             <span class="ver">{move || ver.get()}</span>
+            <span class=move || if trawling() { "beacon on" } else { "beacon" }>
+                <span class="dot"></span>
+                {move || if trawling() { "trawling" } else { "" }}
+            </span>
             <span class="tok">
                 {move || if a.authed.get() {
                     Either::Left(view! {
                         <span class="who">{move || a.me.get()}</span>
-                        <button on:click=do_logout>"logout"</button>
+                        <button class="small" on:click=do_logout>"logout"</button>
                     })
                 } else {
                     Either::Right(view! { <span/> })
@@ -521,10 +542,11 @@ fn SchedSection() -> impl IntoView {
         <section>
             <h2>
                 "Schedules "
-                <span style="text-transform:none">
+                <span class="hint">
                     "(cron: min hour dom mon dow, local time - evaluated in-process, no host crons)"
                 </span>
             </h2>
+            <div class="tbl">
             <table>
                 <thead><tr><th>"id"</th><th>"name"</th><th>"spec"</th><th>"enabled"</th><th>"last fire"</th><th></th></tr></thead>
                 <tbody>
@@ -550,17 +572,19 @@ fn SchedSection() -> impl IntoView {
                                     refresh_schedules(a2).await;
                                 });
                             };
+                            let (en_cls, en_txt) =
+                                if enabled { ("pill st-on", "enabled") } else { ("pill st-off", "off") };
                             view! {
                                 <tr>
                                     <td>{id}</td>
                                     <td>{s.name.clone()}</td>
                                     <td><code>{s.spec.clone()}</code></td>
-                                    <td>{if enabled { "yes" } else { "no" }}</td>
+                                    <td><span class=en_cls>{en_txt}</span></td>
                                     <td>{if s.last_fire > 0 { fmt_ts(s.last_fire * 60) } else { "-".into() }}</td>
                                     <td>
-                                        <button on:click=toggle>{if enabled { "disable" } else { "enable" }}</button>
+                                        <button class="small" on:click=toggle>{if enabled { "disable" } else { "enable" }}</button>
                                         " "
-                                        <button class="danger" on:click=del>"delete"</button>
+                                        <button class="danger small" on:click=del>"delete"</button>
                                     </td>
                                 </tr>
                             }
@@ -568,6 +592,7 @@ fn SchedSection() -> impl IntoView {
                     />
                 </tbody>
             </table>
+            </div>
             <div class="grid" style="margin-top:14px">
                 <div><label>"name"</label><input node_ref=sname placeholder="nightly"/></div>
                 <div><label>"cron spec"</label><input node_ref=sspec placeholder="30 2 * * *"/></div>
@@ -578,7 +603,7 @@ fn SchedSection() -> impl IntoView {
                 placeholder="{\"host1\":\"imap.gmail.com\",\"gmail1\":true,\"user1\":\"...\",\"password1\":\"...\"}"
             ></textarea>
             <p>
-                <button on:click=add>"Add schedule"</button>
+                <button class="pri" on:click=add>"Add schedule"</button>
                 <span class=move || if bad.get() { "msg bad" } else { "msg" }>{move || msg.get()}</span>
             </p>
         </section>
@@ -625,8 +650,9 @@ fn RunsSection() -> impl IntoView {
     view! {
         <section>
             <h2>"Runs "
-                <button style="float:right" on:click=refresh>"refresh"</button>
+                <button class="small" on:click=refresh>"refresh"</button>
             </h2>
+            <div class="tbl">
             <table>
                 <thead><tr><th>"id"</th><th>"source"</th><th>"dry"</th><th>"state"</th><th>"exit"</th><th>"started"</th><th></th></tr></thead>
                 <tbody>
@@ -641,26 +667,33 @@ fn RunsSection() -> impl IntoView {
                             } else {
                                 r.state.clone()
                             };
+                            let pill = format!("pill {}", st_cls(&r));
                             view! {
                                 <tr>
                                     <td>{r.id}</td>
                                     <td>{r.source.clone()}</td>
                                     <td>{if r.dry { "yes" } else { "no" }}</td>
-                                    <td class=st_cls(&r)>{state}</td>
+                                    <td><span class=pill>{state}</span></td>
                                     <td>{r.exit.map(|e| e.to_string()).unwrap_or_default()}</td>
                                     <td>{fmt_ts(r.started as i64)}</td>
-                                    <td><button on:click=move |_| { a2.log_open.set(Some(id)); a2.log_text.set(String::new()); }>"log"</button></td>
+                                    <td><button class="small" on:click=move |_| { a2.log_open.set(Some(id)); a2.log_text.set(String::new()); }>"log"</button></td>
                                 </tr>
                             }
                         }
                     />
+                    {move || if a.runs.get().is_empty() {
+                        Some(view! { <tr><td class="empty" colspan=7>"No runs yet - start one above, or let a schedule trawl."</td></tr> })
+                    } else {
+                        None
+                    }}
                 </tbody>
             </table>
+            </div>
             {move || a.log_open.get().map(|id| view! {
                 <pre node_ref=log_el>{a.log_text.get()}</pre>
                 <p class="msg">
                     {format!("transcript of run {id} (auto-refresh, passwords redacted)")}
-                    <button style="margin-left:10px" on:click=move |_| a.log_open.set(None)>"close"</button>
+                    <button class="small" style="margin-left:10px" on:click=move |_| a.log_open.set(None)>"close"</button>
                 </p>
             })}
         </section>
