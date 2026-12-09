@@ -100,21 +100,34 @@ jobs:
           # network of the *running job container* instead (kb gitea-instance).
           job=$(docker ps -q --filter "name=JOB-image-and-ui" | head -1)
           [ -n "$job" ] || { echo "job container not found"; exit 1; }
-          net=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$job" | awk '{print $1}')
-          [ -n "$net" ] || { echo "job network not found"; exit 1; }
-          echo "job network: $net"
+          # run 67 died with "Could not resolve host: ismail-smoke": a single
+          # network picked from the job container can be one the job resolver
+          # does not use. Start the smoke container network-less and connect it
+          # to EVERY network of the job container instead.
+          nets=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$job")
+          [ -n "$nets" ] || { echo "job network not found"; exit 1; }
+          echo "job networks: $nets"
           docker rm -f ismail-smoke >/dev/null 2>&1 || true
           # scratch image + USER 65534: schedules.json needs a writable mount
           mkdir -p /tmp/ismail-sched && chmod 777 /tmp/ismail-sched
-          docker run -d --name ismail-smoke --network "$net" \
+          docker run -d --name ismail-smoke \
             -v /tmp/ismail-sched:/sched ismail-ci \
             --serve --listen 0.0.0.0:8120 --apitoken citest-token \
             --schedulefile /sched/schedules.json
+          for n in $nets; do docker network connect "$n" ismail-smoke || true; done
+          ok=0
           for i in 1 2 3 4 5 6 7 8 9 10; do
             if curl -fsS -m 3 -H "Authorization: Bearer citest-token" \
-                 http://ismail-smoke:8120/api/version >/dev/null; then echo "API up after ${i}s"; break; fi
+                 http://ismail-smoke:8120/api/version >/dev/null; then echo "API up after ${i}s"; ok=1; break; fi
             sleep 1
           done
+          if [ "$ok" != 1 ]; then
+            echo "--- smoke container state:"
+            docker ps -a --filter name=ismail-smoke --format '{{.Status}}'
+            echo "--- smoke container logs:"
+            docker logs ismail-smoke 2>&1 | tail -20
+            exit 1
+          fi
 
           # auth: 401 on the API without token, 200 with
           code=$(curl -s -o /dev/null -w '%{http_code}' http://ismail-smoke:8120/api/version)
