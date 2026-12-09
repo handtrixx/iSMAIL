@@ -702,3 +702,24 @@ mod tests {
         assert_eq!(f.internaldate, "01-Dec-2026 10:00:00 +0100");
     }
 }
+
+#[cfg(test)]
+mod pq_tests {
+    /// The TLS provider must stay aws-lc-rs: the hybrid post-quantum key
+    /// exchange X25519MLKEM768 (ML-KEM-768 + X25519, NIST FIPS 203) exists
+    /// only there (rustls manual). ring stays in the tree for the OIDC RSA
+    /// id_token verification only. Servers that do not speak the hybrid group
+    /// fall back to classical X25519 automatically.
+    #[test]
+    fn default_provider_offers_post_quantum_kex() {
+        // same pin main() installs, so the test asserts the shipped default
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let p = rustls::crypto::CryptoProvider::get_default().expect("default installed");
+        assert!(
+            p.kx_groups
+                .iter()
+                .any(|g| format!("{:?}", g.name()).contains("MLKEM")),
+            "hybrid ML-KEM group must be offered"
+        );
+    }
+}

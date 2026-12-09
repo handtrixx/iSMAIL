@@ -19,6 +19,13 @@ const EXIT_USAGE: i32 = 64; // imapsync 2.326: unknown option -> 64 (verified li
 const EXIT_CONFIG: i32 = 101; // imapsync 2.326: missing credentials -> 101 (verified live)
 
 fn main() {
+    // TLS provider: pin aws-lc-rs as the process default so the hybrid
+    // post-quantum key exchange X25519MLKEM768 (ML-KEM-768 + X25519) is
+    // offered. rustls would auto-pick from crate features (we enable only
+    // aws_lc_rs; ureq pulls rustls without a provider feature), but an
+    // explicit install keeps that deterministic if the graph ever changes.
+    // Servers without the hybrid group fall back to classical X25519.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let mut raw: Vec<String> = std::env::args().skip(1).collect();
 
     // iSMAIL extensions (imapsync would exit 64 on these - they are consumed
