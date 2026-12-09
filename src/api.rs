@@ -61,6 +61,8 @@ struct State {
     settings: Arc<Mutex<crate::settings::Settings>>,
     settings_file: String,
     push_tasks: Arc<Mutex<BTreeMap<u64, Arc<std::sync::atomic::AtomicBool>>>>,
+    /// v0.12: key for the encrypted schedule options on disk
+    vault_key: Arc<Vec<u8>>,
 }
 
 /// Append one stamped line to the in-memory server event log (Logs page).
@@ -80,7 +82,7 @@ fn log_event(st: &State, msg: &str) {
 /// persist the schedule table after every change (crash-safe via rename)
 fn persist(st: &State) {
     let list: Vec<sched::Schedule> = st.schedules.lock().unwrap().values().cloned().collect();
-    let _ = sched::save(&st.sched_file, &list);
+    let _ = sched::save(&st.sched_file, &list, &st.vault_key);
 }
 
 /// Convert a JSON option object into CLI tokens, validated against the same
@@ -597,7 +599,8 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
                     )
                 }
             };
-            match sched::Schedule::from_json(&v) {
+            // create path: plaintext options in memory, encrypted on persist
+            match sched::Schedule::from_json(&v, None) {
                 Err(e) => respond(&mut stream, "400 Bad Request", "text/plain", &e),
                 Ok(mut s) => {
                     let id = {
@@ -1029,10 +1032,13 @@ pub fn serve_on_with_settings(
     settings_file: &str,
     auth: crate::auth::Cfg,
 ) -> std::io::Result<()> {
-    let initial: BTreeMap<u64, sched::Schedule> = sched::load(sched_file)
-        .into_iter()
-        .map(|s| (s.id, s))
-        .collect();
+    // v0.12: options live encrypted on disk; the key file sits next to the
+    // schedule file (0600, created on first use)
+    let vault_key = Arc::new(crate::vault::load_or_create_key(&format!(
+        "{sched_file}.key"
+    ))?);
+    let (loaded, skipped) = sched::load(sched_file, Some(&vault_key));
+    let initial: BTreeMap<u64, sched::Schedule> = loaded.into_iter().map(|s| (s.id, s)).collect();
     let max_id = initial.keys().copied().max().unwrap_or(0);
     let listen = listener
         .local_addr()
@@ -1059,11 +1065,34 @@ pub fn serve_on_with_settings(
         settings: Arc::new(Mutex::new(crate::settings::load(settings_file))),
         settings_file: settings_file.to_string(),
         push_tasks: Arc::new(Mutex::new(BTreeMap::new())),
+        vault_key: vault_key.clone(),
     };
     log_event(
         &st,
         &format!("server started on {listen} (schedules: {sched_file})"),
     );
+    if skipped > 0 {
+        log_event(
+            &st,
+            &format!("skipped {skipped} unreadable schedule entries (key or format)"),
+        );
+    }
+    // one-shot migration: plaintext options (pre-v0.12 files, rollback path)
+    // are re-saved encrypted on the first serve after the swap
+    let plain = st
+        .schedules
+        .lock()
+        .unwrap()
+        .values()
+        .filter(|s| !s.enc)
+        .count();
+    if plain > 0 {
+        persist(&st);
+        log_event(
+            &st,
+            &format!("migrated {plain} schedule(s) to encrypted options"),
+        );
+    }
     {
         // scheduler thread: evaluates cron specs in-process (no host crons)
         let st2 = st.clone();

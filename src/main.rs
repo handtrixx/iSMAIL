@@ -11,6 +11,7 @@ mod report;
 mod sched;
 mod settings;
 mod sync;
+mod vault;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

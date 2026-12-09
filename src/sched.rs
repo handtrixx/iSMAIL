@@ -171,6 +171,10 @@ pub struct Schedule {
     pub options: Value, // same JSON body as POST /api/sync
     pub enabled: bool,
     pub last_fire: i64, // epoch-minute of last trigger (0 = never)
+    /// true when the options came from an encrypted `options_enc` blob on
+    /// disk; saves always re-encrypt, so plaintext only survives until the
+    /// next persist (migration path + rollback compatibility)
+    pub enc: bool,
 }
 
 pub struct Cron {
@@ -257,49 +261,86 @@ impl Schedule {
         })
     }
 
-    pub fn from_json(v: &Value) -> Result<Schedule, String> {
+    /// `key` decrypts `options_enc` blobs (v0.12 at-rest encryption); without
+    /// it encrypted entries fail and legacy plaintext entries still load
+    pub fn from_json(v: &Value, key: Option<&[u8]>) -> Result<Schedule, String> {
         let spec = v
             .get("spec")
             .and_then(Value::as_str)
             .ok_or("spec must be a string")?;
         Spec::parse(spec)?; // validate on load too (friendly specs + legacy cron)
+        let id = v.get("id").and_then(Value::as_u64).unwrap_or(0);
+        let (options, enc) = match v.get("options_enc").and_then(Value::as_str) {
+            Some(blob) => {
+                let key = key.ok_or("encrypted schedule options but no key")?;
+                let pt = crate::vault::decrypt_blob(key, id, blob)?;
+                (
+                    serde_json::from_str(&pt).unwrap_or(Value::Object(Default::default())),
+                    true,
+                )
+            }
+            None => (
+                v.get("options")
+                    .cloned()
+                    .unwrap_or_else(|| Value::Object(Default::default())),
+                false,
+            ),
+        };
         Ok(Schedule {
-            id: v.get("id").and_then(Value::as_u64).unwrap_or(0),
+            id,
             name: v
                 .get("name")
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string(),
             spec: spec.to_string(),
-            options: v
-                .get("options")
-                .cloned()
-                .unwrap_or_else(|| Value::Object(Default::default())),
+            options,
             enabled: v.get("enabled").and_then(Value::as_bool).unwrap_or(true),
             last_fire: v.get("last_fire").and_then(Value::as_i64).unwrap_or(0),
+            enc,
         })
     }
 }
 
-pub fn load(path: &str) -> Vec<Schedule> {
-    match std::fs::read_to_string(path) {
-        Ok(s) => match serde_json::from_str::<Value>(&s) {
-            Ok(v) => v
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|e| Schedule::from_json(e).ok())
-                        .collect()
-                })
-                .unwrap_or_default(),
-            Err(_) => vec![],
-        },
-        Err(_) => vec![],
+/// load the table; encrypted entries need `key`. Returns the readable entries
+/// plus how many were skipped (undecryptable or malformed) so the caller can
+/// log it instead of losing them silently.
+pub fn load(path: &str, key: Option<&[u8]>) -> (Vec<Schedule>, usize) {
+    let Ok(s) = std::fs::read_to_string(path) else {
+        return (vec![], 0);
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&s) else {
+        return (vec![], 0);
+    };
+    let Some(arr) = v.as_array() else {
+        return (vec![], 0);
+    };
+    let mut ok = Vec::new();
+    let mut skipped = 0;
+    for e in arr {
+        match Schedule::from_json(e, key) {
+            Ok(s) => ok.push(s),
+            Err(_) => skipped += 1,
+        }
     }
+    (ok, skipped)
 }
 
-pub fn save(path: &str, list: &[Schedule]) -> std::io::Result<()> {
-    let items: Vec<Value> = list.iter().map(|s| s.to_json()).collect();
+/// persist the table with the options encrypted (v0.12): the file on disk
+/// never carries plaintext passwords
+pub fn save(path: &str, list: &[Schedule], key: &[u8]) -> std::io::Result<()> {
+    let items: Vec<Value> = list
+        .iter()
+        .map(|s| {
+            let mut j = s.to_json();
+            let blob = crate::vault::encrypt_blob(key, s.id, &s.options.to_string());
+            if let Some(o) = j.as_object_mut() {
+                o.remove("options");
+                o.insert("options_enc".into(), Value::String(blob));
+            }
+            j
+        })
+        .collect();
     let tmp = format!("{path}.tmp");
     // schedules.json holds plaintext IMAP passwords. fs::write creates the tmp
     // file with the process umask (0644) and rename carries that mode onto the
@@ -422,13 +463,48 @@ mod tests {
             options: serde_json::json!({"host1": "a", "dry": true}),
             enabled: true,
             last_fire: 123,
+            enc: false,
         }];
-        save(&p, &list).unwrap();
-        let got = load(&p);
+        let key = [7u8; 32];
+        save(&p, &list, &key).unwrap();
+        let (got, skipped) = load(&p, Some(&key));
+        assert_eq!(skipped, 0);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].name, "nightly");
         assert_eq!(got[0].options["dry"], true);
         assert_eq!(got[0].last_fire, 123);
+        assert!(got[0].enc, "saves are encrypted now");
+        // the file on disk carries no plaintext password
+        let raw = std::fs::read_to_string(&p).unwrap();
+        assert!(
+            raw.contains("options_enc") && !raw.contains("\"options\""),
+            "{raw}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn legacy_plaintext_loads_and_is_encrypted_on_next_save() {
+        let dir = std::env::temp_dir().join(format!("ismail-sched-legacy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("s.json").to_str().unwrap().to_string();
+        std::fs::write(
+            &p,
+            r#"[{"id":9,"name":"old","spec":"push","options":{"password1":"hunter2"},"enabled":true,"last_fire":0}]"#,
+        )
+        .unwrap();
+        let (got, skipped) = load(&p, None);
+        assert_eq!((got.len(), skipped), (1, 0));
+        assert!(!got[0].enc, "legacy plaintext entry");
+        assert_eq!(got[0].options["password1"], "hunter2");
+        // without a key an encrypted file is skipped, not silently dropped
+        let key = [3u8; 32];
+        save(&p, &got, &key).unwrap();
+        let (got2, skipped2) = load(&p, None);
+        assert_eq!((got2.len(), skipped2), (0, 1));
+        let (got3, _) = load(&p, Some(&key));
+        assert_eq!(got3.len(), 1);
+        assert!(got3[0].enc);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -448,9 +524,11 @@ mod tests {
             options: serde_json::json!({"host1": "a", "dry": true}),
             enabled: true,
             last_fire: 0,
+            enc: false,
         }];
-        save(&p, &list).unwrap();
-        save(&p, &list).unwrap(); // rename over an existing file keeps the tmp mode
+        let key = [5u8; 32];
+        save(&p, &list, &key).unwrap();
+        save(&p, &list, &key).unwrap(); // rename over an existing file keeps the tmp mode
         let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
         assert_eq!(
             mode, 0o600,

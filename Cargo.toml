@@ -3,7 +3,7 @@ members = ["ui"]
 
 [package]
 name = "ismail"
-version = "0.11.0"
+version = "0.12.0"
 edition = "2021"
 description = "iSMAIL - Rust rewrite of imapsync with 100% command-line compatibility"
 license = "AGPL-3.0-or-later"
@@ -34,6 +34,8 @@ time = { version = "0.3", features = ["local-offset", "formatting", "parsing", "
 # provider and none of that tree ships.
 ureq = { version = "3", features = ["json", "rustls-webpki-roots"] }
 ring = "0.17"
+# v0.12: at-rest encryption of the schedule options blob (XChaCha20-Poly1305)
+chacha20poly1305 = "0.10"
 
 [dev-dependencies]
 # test-only RSA keypair to sign fake OIDC id_tokens (never a shipped secret)
