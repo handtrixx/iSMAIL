@@ -19,6 +19,7 @@
 //! in static/loader.html (CSS + embedded IBM Plex Mono, no vendored
 //! stylesheet), dark or light via data-theme (user toggle, persisted).
 
+mod icons;
 mod layout;
 mod login;
 mod pages;
@@ -48,10 +49,10 @@ fn scroll_bottom(sel: &str) {
 
 #[component]
 pub fn App() -> impl IntoView {
-    let initial_page = web_sys::window()
+    let (initial_page, initial_filter) = web_sys::window()
         .map(|w| w.location().hash().unwrap_or_default())
         .map(|h| page_from_hash(&h))
-        .unwrap_or(Page::Overview);
+        .unwrap_or((Page::Overview, RunFilter::All));
     let theme = saved_theme();
     apply_theme(&theme);
     let api = Api {
@@ -67,6 +68,7 @@ pub fn App() -> impl IntoView {
         logs: RwSignal::new(vec![]),
         logs_err: RwSignal::new(String::new()),
         page: RwSignal::new(initial_page),
+        run_filter: RwSignal::new(initial_filter),
         nav_open: RwSignal::new(false),
         theme: RwSignal::new(theme),
     };
@@ -77,7 +79,9 @@ pub fn App() -> impl IntoView {
         let closure = Closure::wrap(Box::new(move || {
             if let Some(w) = web_sys::window() {
                 if let Ok(h) = w.location().hash() {
-                    a.page.set(page_from_hash(&h));
+                    let (p, f) = page_from_hash(&h);
+                    a.page.set(p);
+                    a.run_filter.set(f);
                 }
             }
         }) as Box<dyn FnMut()>);

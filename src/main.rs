@@ -9,6 +9,7 @@ mod imap;
 mod options;
 mod report;
 mod sched;
+mod settings;
 mod sync;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -40,6 +41,7 @@ fn main() {
         };
         let listen = get("--listen").unwrap_or_else(|| "127.0.0.1:8120".into());
         let sched_file = get("--schedulefile").unwrap_or_else(|| "schedules.json".into());
+        let settings_file = get("--settingsfile").unwrap_or_else(|| "settings.json".into());
         let token = get("--apitoken").or_else(|| {
             get("--apitokenfile")
                 .and_then(|f| std::fs::read_to_string(f).ok())
@@ -94,7 +96,7 @@ fn main() {
                 }
             );
         }
-        match api::serve(&listen, token, &sched_file, acfg) {
+        match api::serve(&listen, token, &sched_file, &settings_file, acfg) {
             Ok(()) => std::process::exit(0),
             Err(e) => {
                 eprintln!("iSMAIL: serve failed: {e}");

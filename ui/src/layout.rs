@@ -3,6 +3,7 @@
 //!   CSS - no framework JS anywhere in this project). The top bar carries the
 //!   page title, the sonar trawling beacon and the color-mode cycle.
 
+use crate::icons::{IconLogout, IconTheme, IconUser};
 use crate::pages;
 use crate::state::*;
 use leptos::either::Either;
@@ -136,7 +137,7 @@ fn Topbar() -> impl IntoView {
     let a = use_context::<Api>().unwrap();
     // the sonar beacon: lights while any run is out trawling (state != done)
     let trawling = move || a.runs.get().iter().any(|r| r.state != "done");
-    let do_logout = move |_| {
+    let logout = move || {
         spawn_local(async move {
             let _ = api_text("POST", "/api/logout", None).await;
             a.authed.set(false);
@@ -144,11 +145,8 @@ fn Topbar() -> impl IntoView {
             a.log_open.set(None);
         });
     };
-    let toggle_theme = move |_| {
-        let next = next_theme(&a.theme.get());
-        a.theme.set(next.to_string());
-        apply_theme(next);
-    };
+    // the account/appearance popover: one user button, menu pops on click
+    let menu_open = RwSignal::new(false);
     view! {
         <header class="top">
             <button
@@ -163,19 +161,58 @@ fn Topbar() -> impl IntoView {
                     {move || if trawling() { "trawling" } else { "" }}
                 </span>
                 <button
-                    class="small"
-                    title="cycle color mode: auto -> dark -> light"
-                    on:click=toggle_theme
+                    class="userbtn"
+                    aria-label="account and appearance"
+                    aria-expanded=move || menu_open.get()
+                    on:click=move |_| menu_open.update(|v| *v = !*v)
                 >
-                    {move || a.theme.get()}
+                    <IconUser/>
                 </button>
-                {move || if a.open_on.get() {
-                    Either::Left(view! { <span class="dim">"open - no login"</span> })
-                } else {
-                    Either::Right(view! {
-                        <span class="dim">{move || a.me.get()}</span>
-                        <button class="small" on:click=do_logout>"logout"</button>
+                {move || if menu_open.get() {
+                    Either::Left(view! {
+                        <div class="menu-catch" on:click=move |_| menu_open.set(false)></div>
+                        <div class="menu" role="menu">
+                            <button
+                                class="menu-row"
+                                role="menuitem"
+                                title="cycle color mode: auto -> dark -> light"
+                                on:click=move |_| {
+                                    let next = next_theme(&a.theme.get());
+                                    a.theme.set(next.to_string());
+                                    apply_theme(next);
+                                    menu_open.set(false);
+                                }
+                            >
+                                <IconTheme/>
+                                <span>{move || format!("theme: {}", a.theme.get())}</span>
+                            </button>
+                            {move || if a.open_on.get() {
+                                Either::Left(view! {
+                                    <div class="menu-row"><span class="dim">"open - no login"</span></div>
+                                })
+                            } else {
+                                Either::Right(view! {
+                                    <div class="menu-row">
+                                        <span class="dim">"signed in"</span>
+                                        <span>{move || a.me.get()}</span>
+                                    </div>
+                                })
+                            }}
+                            <button
+                                class="menu-row danger"
+                                role="menuitem"
+                                on:click=move |_| {
+                                    logout();
+                                    menu_open.set(false);
+                                }
+                            >
+                                <IconLogout/>
+                                <span>"logout"</span>
+                            </button>
+                        </div>
                     })
+                } else {
+                    Either::Right(view! { <div/> })
                 }}
             </div>
         </header>

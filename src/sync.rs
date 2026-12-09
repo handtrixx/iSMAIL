@@ -597,8 +597,9 @@ fn message_id(header: &[u8]) -> Option<String> {
     Some(id.to_string())
 }
 
-/// One IDLE watch connection to the source INBOX (used by --idle1).
-fn watch(
+/// One IDLE watch connection to the source INBOX (used by --idle1 and the
+/// serve push supervisor).
+pub fn watch(
     cfg: &Config,
     idle_wait: std::time::Duration,
 ) -> Result<crate::imap::IdleEvent, SyncError> {

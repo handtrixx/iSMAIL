@@ -24,6 +24,10 @@ pub struct Sched {
     pub id: u64,
     pub name: String,
     pub spec: String,
+    /// the sync options JSON (same body as POST /api/sync) - the edit form
+    /// prefills from it; older servers may omit it
+    #[serde(default)]
+    pub options: serde_json::Value,
     pub enabled: bool,
     pub last_fire: i64,
 }
@@ -41,19 +45,52 @@ pub enum Page {
     Settings,
 }
 
-pub fn page_from_hash(h: &str) -> Page {
-    match h
+/// Runs-page filter, carried in the hash (`#/runs/ok`, `#/runs/bad`, ...) so
+/// overview tiles can deep-link a filtered view.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RunFilter {
+    All,
+    Running,
+    Ok,
+    Failed,
+}
+
+pub fn filter_slug(f: RunFilter) -> &'static str {
+    match f {
+        RunFilter::All => "",
+        RunFilter::Running => "running",
+        RunFilter::Ok => "ok",
+        RunFilter::Failed => "bad",
+    }
+}
+
+pub fn filter_from_slug(s: &str) -> RunFilter {
+    match s {
+        "running" => RunFilter::Running,
+        "ok" => RunFilter::Ok,
+        "bad" => RunFilter::Failed,
+        _ => RunFilter::All,
+    }
+}
+
+/// hash -> (page, runs filter). `#/runs`, `#/runs/ok`, `#/runs/bad`, ...
+pub fn page_from_hash(h: &str) -> (Page, RunFilter) {
+    let mut segs = h
         .trim_start_matches('#')
         .trim_start_matches('/')
         .trim_end_matches('/')
-    {
+        .split('/');
+    let first = segs.next().unwrap_or("");
+    let second = segs.next().unwrap_or("");
+    let p = match first {
         "sync" => Page::Sync,
         "runs" => Page::Runs,
         "schedules" => Page::Schedules,
         "logs" => Page::Logs,
         "settings" => Page::Settings,
         _ => Page::Overview,
-    }
+    };
+    (p, filter_from_slug(second))
 }
 
 pub fn page_title(p: Page) -> &'static str {
@@ -85,6 +122,8 @@ pub struct Api {
     pub logs: RwSignal<Vec<String>>,
     pub logs_err: RwSignal<String>,
     pub page: RwSignal<Page>,
+    /// runs-page filter (hash-driven; overview tiles deep-link it)
+    pub run_filter: RwSignal<RunFilter>,
     /// mobile sidebar drawer (no Bootstrap JS is loaded - Leptos toggles it)
     pub nav_open: RwSignal<bool>,
     pub theme: RwSignal<String>,
@@ -163,10 +202,20 @@ pub fn val(r: &NodeRef<Input>) -> String {
         .unwrap_or_default()
 }
 
-pub fn fmt_ts(secs: i64) -> String {
-    js_sys::Date::new(&JsValue::from_f64(secs as f64 * 1000.0))
-        .to_string()
-        .into()
+/// "YYYY-MM-DD HH:MM:SS" in the browser's local time - the format the
+/// schedules/runs tables show (the raw Date::to_string is noise there)
+pub fn fmt_dt(secs: i64) -> String {
+    let d = js_sys::Date::new(&JsValue::from_f64(secs as f64 * 1000.0));
+    let p = |n: f64| format!("{:02}", n as i32);
+    format!(
+        "{}-{}-{} {}:{}:{}",
+        d.get_full_year() as i32,
+        p(d.get_month() as f64 + 1.0),
+        p(d.get_date() as f64),
+        p(d.get_hours() as f64),
+        p(d.get_minutes() as f64),
+        p(d.get_seconds() as f64)
+    )
 }
 
 pub fn fmt_uptime(secs: u64) -> String {
@@ -243,9 +292,18 @@ pub fn apply_theme(t: &str) {
 
 /// navigate programmatically (keeps the hash in sync so back/forward works)
 pub fn goto(a: Api, p: Page) {
+    goto_filter(a, p, RunFilter::All);
+}
+
+/// goto with a runs filter: the hash carries it (`#/runs/ok`) so the router,
+/// back/forward and deep links all agree
+pub fn goto_filter(a: Api, p: Page, f: RunFilter) {
     a.page.set(p);
+    if p == Page::Runs {
+        a.run_filter.set(f);
+    }
     a.nav_open.set(false);
-    let slug = match p {
+    let base = match p {
         Page::Overview => "",
         Page::Sync => "/sync",
         Page::Runs => "/runs",
@@ -253,7 +311,37 @@ pub fn goto(a: Api, p: Page) {
         Page::Logs => "/logs",
         Page::Settings => "/settings",
     };
+    let slug = match (p, f) {
+        (Page::Runs, RunFilter::All) => base.to_string(),
+        (Page::Runs, _) => format!("{}/{}", base, filter_slug(f)),
+        _ => base.to_string(),
+    };
     if let Some(w) = web_sys::window() {
-        let _ = w.location().set_hash(slug);
+        let _ = w.location().set_hash(&slug);
     }
+}
+
+/// friendly label for a schedule spec (mirrors the backend Spec::label so the
+/// table never shows cron jargon for friendly specs)
+pub fn spec_label(spec: &str) -> String {
+    if spec == "push" {
+        return "push (IDLE)".into();
+    }
+    if let Some(n) = spec.strip_suffix('m') {
+        return format!("every {n} minutes");
+    }
+    if let Some(n) = spec.strip_suffix('h') {
+        return format!("every {n} hour(s)");
+    }
+    if let Some(rest) = spec.strip_prefix("daily") {
+        return format!("daily {}", rest.trim_start_matches('@'));
+    }
+    if let Some(rest) = spec.strip_prefix("weekly") {
+        let rest = rest.trim_start_matches(':');
+        return match rest.split_once('@') {
+            Some((d, t)) => format!("weekly {d} {t}"),
+            None => format!("weekly {rest}"),
+        };
+    }
+    format!("cron {spec}")
 }

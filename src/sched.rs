@@ -1,10 +1,156 @@
 //! Phase 8: in-app scheduler. Goal 3 is "ad-hoc and scheduled operations in
 //! one fat image" - and per the homelab rule schedules never live as cron
 //! jobs on the host, they live inside the serving process.
-//! Cron-like 5-field spec (minute hour dom month dow) evaluated in local time.
+//!
+//! v0.11: schedules speak a friendly spec language (`push`, `5m`, `1h`,
+//! `daily@03:00`, `weekly:sun@03:00`) that the UI offers as a select; the
+//! legacy cron 5-field spec (minute hour dom month dow) is still accepted for
+//! existing entries and scripts. Every time-based spec derives a cron for the
+//! in-process evaluator, so there is exactly one matching path. `push` is not
+//! time-based at all: the serve process watches the source INBOX with IDLE and
+//! starts a run on EXISTS (the --idle1 idea, per schedule).
 
 use serde_json::Value;
 use time::OffsetDateTime;
+
+/// Friendly schedule spec (v0.11). `Every` stores minutes (60 == "1h").
+#[derive(Clone, Debug, PartialEq)]
+pub enum Spec {
+    /// IDLE push: run when mail arrives (no timer)
+    Push,
+    /// every N minutes (N in 1..=59, or whole hours as "1h".."23h")
+    Every(u32),
+    Daily {
+        h: u32,
+        m: u32,
+    },
+    /// dow 0..6, Sunday == 0
+    Weekly {
+        dow: u32,
+        h: u32,
+        m: u32,
+    },
+    /// legacy 5-field cron, kept for existing entries and the API
+    Cron(String),
+}
+
+const DOW: [&str; 7] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+impl Spec {
+    pub fn parse(s: &str) -> Result<Spec, String> {
+        let t = s.trim();
+        if t == "push" {
+            return Ok(Spec::Push);
+        }
+        if let Some(n) = t.strip_suffix('m') {
+            let n = n.parse::<u32>().map_err(|_| format!("bad spec {s}"))?;
+            if !(1..=59).contains(&n) {
+                return Err(format!("minutes must be 1..59 in {s}"));
+            }
+            return Ok(Spec::Every(n));
+        }
+        if let Some(n) = t.strip_suffix('h') {
+            let n = n.parse::<u32>().map_err(|_| format!("bad spec {s}"))?;
+            if !(1..=23).contains(&n) {
+                return Err(format!("hours must be 1..23 in {s}"));
+            }
+            return Ok(Spec::Every(n * 60));
+        }
+        if let Some(rest) = t.strip_prefix("daily") {
+            let (h, m) = parse_at(rest)?;
+            return Ok(Spec::Daily { h, m });
+        }
+        if let Some(rest) = t.strip_prefix("weekly") {
+            // weekly | weekly@03:00 | weekly:sun@03:00 | weekly:3@03:00
+            let rest = rest.strip_prefix(':').unwrap_or(rest);
+            let (dow_s, time_s) = match rest.split_once('@') {
+                Some((d, tm)) => (d, tm),
+                None => (rest, ""),
+            };
+            let dow = match dow_s {
+                "" | "sun" | "0" => 0,
+                "mon" | "1" => 1,
+                "tue" | "2" => 2,
+                "wed" | "3" => 3,
+                "thu" | "4" => 4,
+                "fri" | "5" => 5,
+                "sat" | "6" => 6,
+                _ => return Err(format!("bad weekday in {s}")),
+            };
+            let (h, m) = parse_at(time_s)?;
+            return Ok(Spec::Weekly { dow, h, m });
+        }
+        // legacy cron fallback
+        Cron::parse(t)?;
+        Ok(Spec::Cron(t.to_string()))
+    }
+
+    /// the cron equivalent for the in-process evaluator; None for push
+    pub fn to_cron(&self) -> Option<Cron> {
+        match self {
+            Spec::Push => None,
+            Spec::Every(m) => {
+                if m % 60 == 0 {
+                    Cron::parse(&format!("0 */{} * * *", m / 60)).ok()
+                } else {
+                    Cron::parse(&format!("*/{m} * * * *")).ok()
+                }
+            }
+            Spec::Daily { h, m } => Cron::parse(&format!("{m} {h} * * *")).ok(),
+            Spec::Weekly { dow, h, m } => Cron::parse(&format!("{m} {h} * * {dow}")).ok(),
+            Spec::Cron(s) => Cron::parse(s).ok(),
+        }
+    }
+
+    /// canonical string stored in schedules.json (round-trips through parse)
+    pub fn canonical(&self) -> String {
+        match self {
+            Spec::Push => "push".into(),
+            Spec::Every(m) if m % 60 == 0 && m / 60 <= 23 => format!("{}h", m / 60),
+            Spec::Every(m) => format!("{m}m"),
+            Spec::Daily { h, m } => format!("daily@{h:02}:{m:02}"),
+            Spec::Weekly { dow, h, m } => {
+                format!("weekly:{}@{h:02}:{m:02}", DOW[*dow as usize])
+            }
+            Spec::Cron(s) => s.clone(),
+        }
+    }
+
+    /// human label for the UI (sentence case, no cron jargon)
+    pub fn label(&self) -> String {
+        match self {
+            Spec::Push => "on push (IDLE)".into(),
+            Spec::Every(m) if m % 60 == 0 && m / 60 <= 23 => format!("every {} hour(s)", m / 60),
+            Spec::Every(m) => format!("every {m} minutes"),
+            Spec::Daily { h, m } => format!("daily {h:02}:{m:02}"),
+            Spec::Weekly { dow, h, m } => {
+                format!("weekly {} {h:02}:{m:02}", DOW[*dow as usize])
+            }
+            Spec::Cron(s) => format!("cron {s}"),
+        }
+    }
+}
+
+/// "@HH:MM" suffix (empty or missing -> 03:00)
+fn parse_at(rest: &str) -> Result<(u32, u32), String> {
+    let rest = rest.strip_prefix('@').unwrap_or(rest);
+    if rest.is_empty() {
+        return Ok((3, 0));
+    }
+    let (h, m) = rest
+        .split_once(':')
+        .ok_or_else(|| format!("expected @HH:MM, got {rest}"))?;
+    let h = h
+        .parse::<u32>()
+        .map_err(|_| format!("bad hour in {rest}"))?;
+    let m = m
+        .parse::<u32>()
+        .map_err(|_| format!("bad minute in {rest}"))?;
+    if h > 23 || m > 59 {
+        return Err(format!("time out of range in {rest}"));
+    }
+    Ok((h, m))
+}
 
 /// Local wall-clock "now". Falls back to UTC when no timezone information
 /// exists (the scratch image has no /etc/localtime) - same behavior chrono
@@ -116,7 +262,7 @@ impl Schedule {
             .get("spec")
             .and_then(Value::as_str)
             .ok_or("spec must be a string")?;
-        Cron::parse(spec)?; // validate on load too
+        Spec::parse(spec)?; // validate on load too (friendly specs + legacy cron)
         Ok(Schedule {
             id: v.get("id").and_then(Value::as_u64).unwrap_or(0),
             name: v
@@ -220,6 +366,48 @@ mod tests {
         assert!(Cron::parse("60 * * * *").is_err());
         assert!(Cron::parse("*/0 * * * *").is_err());
         assert!(Cron::parse("a * * * *").is_err());
+    }
+
+    #[test]
+    fn spec_friendly_and_cron() {
+        assert_eq!(Spec::parse("push").unwrap(), Spec::Push);
+        assert_eq!(Spec::parse("5m").unwrap(), Spec::Every(5));
+        assert_eq!(Spec::parse("1h").unwrap(), Spec::Every(60));
+        assert_eq!(Spec::parse("daily").unwrap(), Spec::Daily { h: 3, m: 0 });
+        assert_eq!(
+            Spec::parse("daily@02:30").unwrap(),
+            Spec::Daily { h: 2, m: 30 }
+        );
+        assert_eq!(
+            Spec::parse("weekly:sun@03:00").unwrap(),
+            Spec::Weekly { dow: 0, h: 3, m: 0 }
+        );
+        assert_eq!(
+            Spec::parse("30 2 * * *").unwrap(),
+            Spec::Cron("30 2 * * *".into())
+        );
+        assert!(Spec::parse("bogus").is_err());
+        assert!(Spec::parse("0m").is_err());
+        assert!(Spec::parse("daily@25:00").is_err());
+        // canonical forms round-trip through parse
+        for s in [
+            "push",
+            "5m",
+            "1h",
+            "daily@02:30",
+            "weekly:sat@03:00",
+            "30 2 * * *",
+        ] {
+            let p = Spec::parse(s).unwrap();
+            assert_eq!(Spec::parse(&p.canonical()).unwrap(), p, "{s}");
+        }
+        // push has no cron; time specs match through their derived cron
+        assert!(Spec::Push.to_cron().is_none());
+        let d = Spec::parse("daily@02:30").unwrap();
+        assert!(d.to_cron().unwrap().matches(&at("2026-12-01T02:30:00")));
+        let e = Spec::parse("15m").unwrap();
+        assert!(e.to_cron().unwrap().matches(&at("2026-12-01T00:15:00")));
+        assert!(!e.to_cron().unwrap().matches(&at("2026-12-01T00:20:00")));
     }
 
     #[test]

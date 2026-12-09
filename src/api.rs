@@ -56,17 +56,23 @@ struct State {
     event_log: Arc<Mutex<VecDeque<String>>>,
     listen: String,
     started: u64,
+    // v0.11: runtime settings (runs/log caps) and one IDLE watcher per enabled
+    // `push` schedule (stop flags; the supervisor diffs the desired set)
+    settings: Arc<Mutex<crate::settings::Settings>>,
+    settings_file: String,
+    push_tasks: Arc<Mutex<BTreeMap<u64, Arc<std::sync::atomic::AtomicBool>>>>,
 }
 
 /// Append one stamped line to the in-memory server event log (Logs page).
-/// Ring buffer of the last 300 events; messages must never contain secrets.
+/// Ring buffer capped by settings.log_keep; messages never contain secrets.
 fn log_event(st: &State, msg: &str) {
+    let keep = st.settings.lock().unwrap().log_keep;
     let stamp = sched::now_local()
         .format(sched::STAMP_FMT)
         .unwrap_or_default();
     let mut q = st.event_log.lock().unwrap();
     q.push_back(format!("{stamp} {msg}"));
-    while q.len() > 300 {
+    while q.len() > keep {
         q.pop_front();
     }
 }
@@ -128,18 +134,28 @@ pub fn spec_to_tokens(v: &serde_json::Value) -> Result<Vec<String>, String> {
 
 /// Validate an option spec against the CLI contract and launch a run.
 /// Shared by POST /api/sync and the scheduler - one code path, one lock.
+/// Validate an option spec against the CLI contract and build the sync config.
+/// Shared by start_run and the push watcher - one validation path.
+fn cfg_from_spec(spec: &serde_json::Value) -> Result<sync::Config, String> {
+    let toks = spec_to_tokens(spec)?;
+    let parsed = options::parse(&toks).map_err(|e| format!("{e:?}"))?;
+    let missing = options::missing_credentials(&parsed);
+    if !missing.is_empty() {
+        return Err(format!("missing: {}", missing.join(" ")));
+    }
+    Ok(sync::config_from(&parsed))
+}
+
+/// Validate an option spec against the CLI contract and launch a run.
+/// Shared by POST /api/sync, the scheduler and push watchers - one code path,
+/// one lock. Returns the run id plus the worker handle (push watchers join it
+/// so the next IDLE session starts only after the round finished).
 fn start_run(
     st: &State,
     spec: &serde_json::Value,
     source: &str,
-) -> Result<u64, (&'static str, String)> {
-    let toks = spec_to_tokens(spec).map_err(|e| ("400 Bad Request", e))?;
-    let parsed = options::parse(&toks).map_err(|e| ("400 Bad Request", format!("{e:?}")))?;
-    let missing = options::missing_credentials(&parsed);
-    if !missing.is_empty() {
-        return Err(("400 Bad Request", format!("missing: {}", missing.join(" "))));
-    }
-    let cfg = sync::config_from(&parsed);
+) -> Result<(u64, std::thread::JoinHandle<()>), (&'static str, String)> {
+    let cfg = cfg_from_spec(spec).map_err(|e| ("400 Bad Request", e))?;
     let id = {
         let mut n = st.next_id.lock().unwrap();
         *n += 1;
@@ -161,13 +177,21 @@ fn start_run(
                 log: String::new(),
             },
         );
+        // settings cap: the run map keeps the newest `runs_keep` entries
+        let keep = st.settings.lock().unwrap().runs_keep;
+        let mut ids: Vec<u64> = runs.keys().copied().collect();
+        ids.sort_unstable();
+        while ids.len() > keep {
+            let old = ids.remove(0);
+            runs.remove(&old);
+        }
     }
     log_event(
         st,
         &format!("run {id} started (dry {}, source {source})", cfg.dry),
     );
     let st2 = st.clone();
-    std::thread::spawn(move || {
+    let handle = std::thread::spawn(move || {
         let _guard = st2.sync_lock.lock().unwrap(); // serialize syncs
         let mut sink = LogSink {
             runs: st2.runs.clone(),
@@ -194,7 +218,7 @@ fn start_run(
         }
         log_event(&st2, &format!("run {id} finished (exit {code})"));
     });
-    Ok(id)
+    Ok((id, handle))
 }
 
 fn respond(stream: &mut TcpStream, status: &str, ctype: &str, body: &str) -> std::io::Result<()> {
@@ -537,7 +561,7 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
                 }
             };
             match start_run(st, &spec, "api") {
-                Ok(id) => respond(
+                Ok((id, _handle)) => respond(
                     &mut stream,
                     "202 Accepted",
                     "application/json",
@@ -582,12 +606,24 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
                         *n
                     };
                     s.id = id;
+                    s.spec = sched::Spec::parse(&s.spec)
+                        .map(|p| p.canonical())
+                        .unwrap_or(s.spec);
                     if s.name.is_empty() {
                         s.name = format!("schedule {id}");
                     }
                     st.schedules.lock().unwrap().insert(id, s.clone());
                     persist(st);
-                    log_event(st, &format!("schedule #{id} added ({})", s.name));
+                    log_event(
+                        st,
+                        &format!(
+                            "schedule #{id} added ({}, {})",
+                            s.name,
+                            sched::Spec::parse(&s.spec)
+                                .map(|p| p.label())
+                                .unwrap_or_default()
+                        ),
+                    );
                     respond(
                         &mut stream,
                         "201 Created",
@@ -635,18 +671,30 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
                     if let Some(e) = v.get("enabled").and_then(Value::as_bool) {
                         next.enabled = e;
                     }
-                    if sched::Cron::parse(&next.spec).is_err() {
-                        return respond(
-                            &mut stream,
-                            "400 Bad Request",
-                            "text/plain",
-                            "bad cron spec",
-                        );
+                    match sched::Spec::parse(&next.spec) {
+                        Err(_) => {
+                            return respond(
+                                &mut stream,
+                                "400 Bad Request",
+                                "text/plain",
+                                "bad spec (friendly like 5m / daily@03:00 / push, or 5-field cron)",
+                            )
+                        }
+                        // store the canonical form so the file speaks one grammar
+                        Ok(sp) => next.spec = sp.canonical(),
                     }
                     *s = next.clone();
                     drop(guard);
                     persist(st);
-                    log_event(st, &format!("schedule #{id} updated"));
+                    log_event(
+                        st,
+                        &format!(
+                            "schedule #{id} updated ({})",
+                            sched::Spec::parse(&next.spec)
+                                .map(|p| p.label())
+                                .unwrap_or_default()
+                        ),
+                    );
                     respond(
                         &mut stream,
                         "200 OK",
@@ -689,6 +737,50 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
                 "application/json",
                 &format!("[{}]", items.join(",")),
             )
+        }
+        ("GET", "/api/settings") => {
+            let b = st.settings.lock().unwrap().to_json().to_string();
+            respond(&mut stream, "200 OK", "application/json", &b)
+        }
+        ("PUT", "/api/settings") => {
+            let v: serde_json::Value = match serde_json::from_str(&body) {
+                Ok(v) => v,
+                Err(e) => {
+                    return respond(
+                        &mut stream,
+                        "400 Bad Request",
+                        "text/plain",
+                        &format!("invalid JSON: {e}\n"),
+                    )
+                }
+            };
+            match crate::settings::Settings::from_value(&v) {
+                Err(e) => respond(&mut stream, "400 Bad Request", "text/plain", &e),
+                Ok(new) => {
+                    if let Err(e) = crate::settings::save(&st.settings_file, &new) {
+                        return respond(
+                            &mut stream,
+                            "500 Internal Server Error",
+                            "text/plain",
+                            &format!("settings file: {e}\n"),
+                        );
+                    }
+                    *st.settings.lock().unwrap() = new;
+                    log_event(
+                        st,
+                        &format!(
+                            "settings updated (runs_keep {}, log_keep {})",
+                            new.runs_keep, new.log_keep
+                        ),
+                    );
+                    respond(
+                        &mut stream,
+                        "200 OK",
+                        "application/json",
+                        &new.to_json().to_string(),
+                    )
+                }
+            }
         }
         ("GET", "/api/config") => {
             // read-only server info for the Settings page: modes, not secrets.
@@ -770,11 +862,18 @@ fn scheduler_loop(st: State) {
                 if !s.enabled || s.last_fire == minute {
                     continue;
                 }
-                if let Ok(c) = sched::Cron::parse(&s.spec) {
-                    if c.matches(&now) {
-                        s.last_fire = minute;
-                        due.push(s.clone());
+                match sched::Spec::parse(&s.spec) {
+                    // push schedules are owned by the push supervisor
+                    Ok(sched::Spec::Push) => continue,
+                    Ok(sp) => {
+                        if let Some(c) = sp.to_cron() {
+                            if c.matches(&now) {
+                                s.last_fire = minute;
+                                due.push(s.clone());
+                            }
+                        }
                     }
+                    Err(_) => continue,
                 }
             }
             if !due.is_empty() {
@@ -789,6 +888,110 @@ fn scheduler_loop(st: State) {
     }
 }
 
+/// Keep exactly one IDLE watcher thread per enabled `push` schedule: diff the
+/// desired set every 10 s, start missing watchers, stop flags for removed ones.
+fn push_supervisor(st: State) {
+    use std::sync::atomic::Ordering::Relaxed;
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(10));
+        let desired: Vec<sched::Schedule> = {
+            let g = st.schedules.lock().unwrap();
+            g.values()
+                .filter(|s| {
+                    s.enabled && matches!(sched::Spec::parse(&s.spec), Ok(sched::Spec::Push))
+                })
+                .cloned()
+                .collect()
+        };
+        let mut running = st.push_tasks.lock().unwrap();
+        for s in &desired {
+            // or_insert_with runs only for schedules without a watcher yet -
+            // the spawn therefore happens exactly once per enable
+            running.entry(s.id).or_insert_with(|| {
+                let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let st2 = st.clone();
+                let s2 = s.clone();
+                let flag = stop.clone();
+                std::thread::spawn(move || push_watch(st2, s2, flag));
+                stop
+            });
+        }
+        let want: BTreeMap<u64, ()> = desired.iter().map(|s| (s.id, ())).collect();
+        running.retain(|id, flag| {
+            if want.contains_key(id) {
+                true
+            } else {
+                flag.store(true, Relaxed);
+                false
+            }
+        });
+    }
+}
+
+/// One push schedule: sync a round through the run registry (joined, so the
+/// next IDLE session starts only after the round finished and no push is
+/// missed mid-sync), then watch the source INBOX until EXISTS or stopped.
+fn push_watch(st: State, s: sched::Schedule, stop: Arc<std::sync::atomic::AtomicBool>) {
+    use std::sync::atomic::Ordering::Relaxed;
+    let cfg = match cfg_from_spec(&s.options) {
+        Ok(c) => c,
+        Err(e) => {
+            log_event(&st, &format!("push watch #{} not started ({e})", s.id));
+            return;
+        }
+    };
+    log_event(
+        &st,
+        &format!("push watch started for schedule #{} ({})", s.id, s.name),
+    );
+    let mut complained;
+    while !stop.load(Relaxed) {
+        match start_run(&st, &s.options, &format!("push:{}", s.id)) {
+            Ok((_id, handle)) => {
+                let _ = handle.join();
+            }
+            Err((_, e)) => log_event(
+                &st,
+                &format!("push round for #{} could not start: {e}", s.id),
+            ),
+        }
+        complained = false;
+        if stop.load(Relaxed) {
+            break;
+        }
+        loop {
+            if stop.load(Relaxed) {
+                break;
+            }
+            match sync::watch(&cfg, std::time::Duration::from_secs(60)) {
+                Ok(crate::imap::IdleEvent::Exists) => break, // -> next round
+                Ok(crate::imap::IdleEvent::Renew) => continue,
+                Ok(crate::imap::IdleEvent::Dropped) => {
+                    if !complained {
+                        log_event(
+                            &st,
+                            &format!("push watch #{}: IDLE dropped - reconnecting", s.id),
+                        );
+                        complained = true;
+                    }
+                    std::thread::sleep(std::time::Duration::from_secs(30));
+                }
+                Err(e) => {
+                    if !complained {
+                        log_event(
+                            &st,
+                            &format!("push watch #{}: watch failed: {e} - retrying", s.id),
+                        );
+                        complained = true;
+                    }
+                    std::thread::sleep(std::time::Duration::from_secs(30));
+                }
+            }
+        }
+    }
+    log_event(&st, &format!("push watch stopped for schedule #{}", s.id));
+}
+
 fn epoch() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -800,17 +1003,30 @@ pub fn serve(
     listen: &str,
     token: Option<String>,
     sched_file: &str,
+    settings_file: &str,
     auth: crate::auth::Cfg,
 ) -> std::io::Result<()> {
     let listener = TcpListener::bind(listen)?;
     println!("iSMAIL API listening on http://{listen} (schedules: {sched_file})");
-    serve_on(listener, token, sched_file, auth)
+    serve_on_with_settings(listener, token, sched_file, settings_file, auth)
 }
 
+/// test/convenience entry: settings file at the default "settings.json"
+#[cfg(test)]
 pub fn serve_on(
     listener: TcpListener,
     token: Option<String>,
     sched_file: &str,
+    auth: crate::auth::Cfg,
+) -> std::io::Result<()> {
+    serve_on_with_settings(listener, token, sched_file, "settings.json", auth)
+}
+
+pub fn serve_on_with_settings(
+    listener: TcpListener,
+    token: Option<String>,
+    sched_file: &str,
+    settings_file: &str,
     auth: crate::auth::Cfg,
 ) -> std::io::Result<()> {
     let initial: BTreeMap<u64, sched::Schedule> = sched::load(sched_file)
@@ -840,6 +1056,9 @@ pub fn serve_on(
         event_log: Arc::new(Mutex::new(VecDeque::new())),
         listen: listen.clone(),
         started: epoch(),
+        settings: Arc::new(Mutex::new(crate::settings::load(settings_file))),
+        settings_file: settings_file.to_string(),
+        push_tasks: Arc::new(Mutex::new(BTreeMap::new())),
     };
     log_event(
         &st,
@@ -849,6 +1068,9 @@ pub fn serve_on(
         // scheduler thread: evaluates cron specs in-process (no host crons)
         let st2 = st.clone();
         std::thread::spawn(move || scheduler_loop(st2));
+        // push supervisor: one IDLE watcher per enabled push schedule
+        let st3 = st.clone();
+        std::thread::spawn(move || push_supervisor(st3));
     }
     for conn in listener.incoming() {
         match conn {
@@ -1005,6 +1227,85 @@ mod tests {
         }
         #[cfg(not(feature = "ui"))]
         assert_eq!(code, 404, "no UI in --no-default-features build");
+    }
+
+    #[test]
+    fn friendly_specs_and_settings() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let sched = format!("/tmp/ismail-sched-friend-{}.json", std::process::id());
+        let set = format!("/tmp/ismail-settings-friend-{}.json", std::process::id());
+        let (s2, f2) = (sched.clone(), set.clone());
+        std::thread::spawn(move || {
+            serve_on_with_settings(
+                l,
+                Some("sekret".into()),
+                &s2,
+                &f2,
+                crate::auth::Cfg::default(),
+            )
+            .unwrap();
+        });
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        // friendly spec stored canonically
+        let (c, b) = http_req(
+            "POST",
+            &addr,
+            "/api/schedules",
+            "sekret",
+            r#"{"name":"midday","spec":"daily@2:30","options":{"host1":"a","dry":true}}"#,
+        );
+        assert_eq!(c, 201);
+        assert!(b.contains("daily@02:30"), "canonical spec: {b}");
+        // push spec accepted (the watcher fails on empty creds - harmless here)
+        let (c, _) = http_req(
+            "POST",
+            &addr,
+            "/api/schedules",
+            "sekret",
+            r#"{"name":"pushy","spec":"push","options":{}}"#,
+        );
+        assert_eq!(c, 201);
+        // update to an unknown grammar is refused
+        let (c, _) = http_req(
+            "POST",
+            &addr,
+            "/api/schedules/1",
+            "sekret",
+            r#"{"spec":"every tuesday"}"#,
+        );
+        assert_eq!(c, 400);
+        // settings: defaults, update, persist, validation
+        let (c, b) = http_req("GET", &addr, "/api/settings", "sekret", "");
+        assert_eq!(c, 200);
+        assert!(
+            b.contains("\"runs_keep\":50") && b.contains("\"log_keep\":300"),
+            "{b}"
+        );
+        let (c, b) = http_req(
+            "PUT",
+            &addr,
+            "/api/settings",
+            "sekret",
+            r#"{"runs_keep":80,"log_keep":400}"#,
+        );
+        assert_eq!(c, 200);
+        assert!(b.contains("80"));
+        assert!(std::fs::read_to_string(&set).unwrap().contains("80"));
+        let (_, b) = http_req("GET", &addr, "/api/settings", "sekret", "");
+        assert!(b.contains("80") && b.contains("400"), "{b}");
+        let (c, _) = http_req(
+            "PUT",
+            &addr,
+            "/api/settings",
+            "sekret",
+            r#"{"runs_keep":5}"#,
+        );
+        assert_eq!(c, 400);
+        let (c, _) = http_req("PUT", &addr, "/api/settings", "sekret", r#"{"bogus":1}"#);
+        assert_eq!(c, 400);
+        std::fs::remove_file(&sched).ok();
+        std::fs::remove_file(&set).ok();
     }
 
     fn http_req(method: &str, addr: &str, path: &str, auth: &str, body: &str) -> (u16, String) {

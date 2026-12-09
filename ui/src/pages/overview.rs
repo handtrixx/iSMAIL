@@ -57,7 +57,7 @@ pub fn OverviewPage() -> impl IntoView {
                                                         <td>{r.id}</td>
                                                         <td>{r.source.clone()}</td>
                                                         <td><span class=format!("pill {}", st_pill(&r))>{state}</span></td>
-                                                        <td>{fmt_ts(r.started as i64)}</td>
+                                                        <td>{fmt_dt(r.started as i64)}</td>
                                                         <td class="end">
                                                             <button
                                                                 class="small"

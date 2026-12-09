@@ -16,31 +16,33 @@ use leptos::prelude::*;
 #[component]
 pub fn StatsRow() -> impl IntoView {
     let a = use_context::<Api>().unwrap();
+    // every tile deep-links the page its number describes (filtered where the
+    // number is a filtered count)
     view! {
         <div class="stats">
-            <div class="stat">
+            <a class="stat" href="#/runs">
                 <div class="lbl">"runs total"</div>
                 <div class="num">{move || a.runs.get().len()}</div>
-            </div>
-            <div class="stat">
+            </a>
+            <a class="stat" href="#/runs/ok">
                 <div class="lbl">"succeeded"</div>
                 <div class="num t-catch">
                     {move || a.runs.get().iter().filter(|r| r.state == "done" && r.exit == Some(0)).count()}
                 </div>
-            </div>
+            </a>
             <div class="stat">
                 <div class="lbl">"failed / running"</div>
                 <div class="num">
-                    <span class="t-reef">
+                    <a class="tlink t-reef" href="#/runs/bad">
                         {move || a.runs.get().iter().filter(|r| r.state == "done" && r.exit != Some(0)).count()}
-                    </span>
+                    </a>
                     <span class="dim">" / "</span>
-                    <span class="t-sea">
+                    <a class="tlink t-sea" href="#/runs/running">
                         {move || a.runs.get().iter().filter(|r| r.state != "done").count()}
-                    </span>
+                    </a>
                 </div>
             </div>
-            <div class="stat">
+            <a class="stat" href="#/schedules">
                 <div class="lbl">"schedules enabled"</div>
                 <div class="num">
                     {move || {
@@ -49,7 +51,7 @@ pub fn StatsRow() -> impl IntoView {
                         format!("{en} / {}", s.len())
                     }}
                 </div>
-            </div>
+            </a>
         </div>
     }
 }
