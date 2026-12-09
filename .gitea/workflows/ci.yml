@@ -108,8 +108,13 @@ jobs:
           [ -n "$nets" ] || { echo "job network not found"; exit 1; }
           echo "job networks: $nets"
           docker rm -f ismail-smoke >/dev/null 2>&1 || true
-          # scratch image + USER 65534: schedules.json needs a writable mount
-          mkdir -p /tmp/ismail-sched && chmod 777 /tmp/ismail-sched
+          # scratch image + USER 65534: schedules.json (and the v0.12 vault
+          # key, created at startup) need a writable mount. dind gotcha: the
+          # volume path resolves on the DAEMON's filesystem, so the job-side
+          # mkdir/chmod never reach it - prepare the dir from a throwaway
+          # container instead (run 68: "serve failed: Permission denied").
+          docker run --rm -v /tmp/ismail-sched:/sched busybox:latest \
+            sh -c 'mkdir -p /sched && chmod 777 /sched'
           docker run -d --name ismail-smoke \
             -v /tmp/ismail-sched:/sched ismail-ci \
             --serve --listen 0.0.0.0:8120 --apitoken citest-token \
